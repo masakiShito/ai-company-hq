@@ -20,10 +20,15 @@ import {
 
 const PositiveIntegerSchema = z.number().int().positive();
 
+export interface GitHubFetcherOptions {
+  refresh?: boolean;
+}
+
 export class GitHubFetcher {
   constructor(
     private readonly client: GhApiClient = new GhCliClient(),
     private readonly cache: RawCache = new FileRawCache(),
+    private readonly options: GitHubFetcherOptions = {},
   ) {}
 
   async fetchIssues(repository: string): Promise<GitHubIssue[]> {
@@ -87,9 +92,11 @@ export class GitHubFetcher {
   }
 
   private async fetch<T>(endpoint: string, schema: z.ZodType<T>): Promise<T> {
-    const cached = await this.cache.get(endpoint);
-    if (cached !== undefined) {
-      return schema.parse(cached);
+    if (!this.options.refresh) {
+      const cached = await this.cache.get(endpoint);
+      if (cached !== undefined) {
+        return schema.parse(cached);
+      }
     }
 
     const value = schema.parse(await this.client.api(endpoint));

@@ -111,17 +111,46 @@ describe('GitHubFetcher', () => {
     ]);
   });
 
-  it('uses a validated cached response without calling the API again', async () => {
+  it.each([undefined, false])(
+    'uses a validated cached response when refresh is %s',
+    async (refresh) => {
+      const dependencies = createDependencies();
+      dependencies.api.mockResolvedValue([issue]);
+      const fetcher = new GitHubFetcher(
+        dependencies.client,
+        dependencies.cache,
+        { refresh },
+      );
+
+      await expect(fetcher.fetchIssues('octo/example')).resolves.toEqual([
+        issue,
+      ]);
+      await expect(fetcher.fetchIssues('octo/example')).resolves.toEqual([
+        issue,
+      ]);
+
+      expect(dependencies.api).toHaveBeenCalledOnce();
+      expect(dependencies.set).toHaveBeenCalledOnce();
+      expect(dependencies.get).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it('fetches from the API when refresh is true even if a cached response exists', async () => {
     const dependencies = createDependencies();
+    dependencies.get.mockResolvedValue([{ ...issue, title: 'Cached issue' }]);
     dependencies.api.mockResolvedValue([issue]);
-    const fetcher = new GitHubFetcher(dependencies.client, dependencies.cache);
+    const fetcher = new GitHubFetcher(dependencies.client, dependencies.cache, {
+      refresh: true,
+    });
 
     await expect(fetcher.fetchIssues('octo/example')).resolves.toEqual([issue]);
-    await expect(fetcher.fetchIssues('octo/example')).resolves.toEqual([issue]);
 
+    expect(dependencies.get).not.toHaveBeenCalled();
     expect(dependencies.api).toHaveBeenCalledOnce();
-    expect(dependencies.set).toHaveBeenCalledOnce();
-    expect(dependencies.get).toHaveBeenCalledTimes(2);
+    expect(dependencies.set).toHaveBeenCalledWith(
+      '/repos/octo/example/issues?state=all&per_page=100',
+      [issue],
+    );
   });
 
   it('rejects an invalid API response and does not cache it', async () => {
