@@ -9,9 +9,28 @@ const MonthSchema = z
   .string()
   .regex(/^\d{4}-(?:0[1-9]|1[0-2])$/u, 'month must use YYYY-MM format');
 const CliArgumentsSchema = z.union([
-  z.tuple([z.literal('daily'), z.iso.date()]).rest(z.literal('--dry-run')),
-  z.tuple([z.literal('monthly'), MonthSchema]).rest(z.literal('--dry-run')),
+  z.tuple([z.literal('daily'), z.iso.date()]),
+  z.tuple([z.literal('monthly'), MonthSchema]),
 ]);
+const CliOptionsSchema = z.array(z.enum(['--dry-run', '--refresh']));
+
+function parseCliArguments(args: readonly string[]) {
+  const options = CliOptionsSchema.parse(
+    args.filter((argument) => argument.startsWith('--')),
+  );
+  const parsed = CliArgumentsSchema.parse(
+    args.filter((argument) => !argument.startsWith('--')),
+  );
+
+  return {
+    command: parsed[0],
+    period: parsed[1],
+    options: {
+      dryRun: options.includes('--dry-run'),
+      refresh: options.includes('--refresh'),
+    },
+  };
+}
 
 export async function runCli(
   args: readonly string[],
@@ -20,12 +39,11 @@ export async function runCli(
   } = {},
 ): Promise<number> {
   try {
-    const parsed = CliArgumentsSchema.parse(args);
-    const options = { dryRun: parsed.slice(2).includes('--dry-run') };
-    if (parsed[0] === 'daily') {
-      await runDaily(parsed[1], options, dependencies);
+    const parsed = parseCliArguments(args);
+    if (parsed.command === 'daily') {
+      await runDaily(parsed.period, parsed.options, dependencies);
     } else {
-      await runMonthly(parsed[1], options, dependencies);
+      await runMonthly(parsed.period, parsed.options, dependencies);
     }
     return 0;
   } catch (error) {

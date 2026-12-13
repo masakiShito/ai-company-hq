@@ -82,6 +82,20 @@ function createMemoryCache(): RawCache {
   };
 }
 
+function createCachedDataMock(): {
+  cache: RawCache;
+  get: ReturnType<typeof vi.fn<RawCache['get']>>;
+} {
+  const get = vi.fn<RawCache['get']>(async () => issues);
+  return {
+    cache: {
+      get,
+      set: vi.fn<RawCache['set']>(async () => undefined),
+    },
+    get,
+  };
+}
+
 describe('daily CLI E2E', () => {
   let temporaryDirectory: string;
   let configPath: string;
@@ -158,6 +172,25 @@ describe('daily CLI E2E', () => {
         speaker: 'president',
       }),
     );
+  });
+
+  it('bypasses cached data when --refresh is specified before the date', async () => {
+    const github = createGitHubMock();
+    const cached = createCachedDataMock();
+
+    const exitCode = await runCli(
+      ['daily', '--refresh', '2026-11-01', '--dry-run'],
+      {
+        configPath,
+        githubClient: github.client,
+        cache: cached.cache,
+        output: () => undefined,
+      },
+    );
+
+    expect(exitCode).toBe(0);
+    expect(cached.get).not.toHaveBeenCalled();
+    expect(github.api).toHaveBeenCalled();
   });
 
   it('returns exit code 1 on repeated report validation failure', async () => {

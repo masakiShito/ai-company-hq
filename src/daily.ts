@@ -49,6 +49,7 @@ export interface DailyDependencies {
 
 export interface DailyOptions {
   dryRun: boolean;
+  refresh: boolean;
 }
 
 export interface TokyoDayPeriod {
@@ -179,6 +180,7 @@ export async function runDaily(
   const fetcher = new GitHubFetcher(
     dependencies.githubClient ?? new GhCliClient(),
     dependencies.cache ?? new FileRawCache(),
+    { refresh: options.refresh },
   );
   const events = (
     await Promise.all(
