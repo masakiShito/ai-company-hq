@@ -10,6 +10,7 @@
     "test": "vitest run",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
+    "project": "tsx src/projects/cli.ts",
     "newsletter": "tsx src/index.ts",
     "format": "prettier --write \"src/**/*.ts\" \"*.{js,json,ts}\"",
     "format:check": "prettier --check \"src/**/*.ts\" \"*.{js,json,ts}\""
