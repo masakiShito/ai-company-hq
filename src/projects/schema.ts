@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { z } from 'zod';
 
-const projectNameSchema = z.string().regex(/^[a-z0-9][a-z0-9-]*$/);
+const projectNameSchema = z.string().regex(/^[a-z][a-z0-9-]*$/);
 const repositorySchema = z.string().regex(/^[^/\s]+\/[^/\s]+$/);
 
 const projectSchema = z
@@ -19,6 +19,21 @@ export const projectRegistrySchema = z
   .object({
     projects: z.record(projectNameSchema, projectSchema),
   })
-  .strict();
+  .strict()
+  .superRefine((registry, context) => {
+    const repositories = new Set<string>();
+
+    for (const [name, project] of Object.entries(registry.projects)) {
+      const repository = project.repo.toLowerCase();
+      if (repositories.has(repository)) {
+        context.addIssue({
+          code: 'custom',
+          message: 'repo must be unique (case-insensitive)',
+          path: ['projects', name, 'repo'],
+        });
+      }
+      repositories.add(repository);
+    }
+  });
 
 export type ProjectRegistry = z.infer<typeof projectRegistrySchema>;

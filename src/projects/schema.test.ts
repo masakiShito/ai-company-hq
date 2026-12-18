@@ -20,6 +20,10 @@ describe('projectRegistrySchema', () => {
       { projects: { '-app': { repo: 'owner/name', path: '.' } } },
     ],
     [
+      'a project name starting with a number',
+      { projects: { '1app': { repo: 'owner/name', path: '.' } } },
+    ],
+    [
       'an invalid repository',
       { projects: { app: { repo: 'name', path: '.' } } },
     ],
@@ -38,5 +42,16 @@ describe('projectRegistrySchema', () => {
     ['an unknown root field', { projects: {}, extra: true }],
   ])('rejects %s', (_description, value) => {
     expect(() => projectRegistrySchema.parse(value)).toThrow();
+  });
+
+  it('rejects duplicate repositories case-insensitively', () => {
+    expect(() =>
+      projectRegistrySchema.parse({
+        projects: {
+          app: { repo: 'Owner/Name', path: '../app' },
+          api: { repo: 'owner/name', path: '../api' },
+        },
+      }),
+    ).toThrow('repo must be unique (case-insensitive)');
   });
 });
