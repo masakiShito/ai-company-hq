@@ -41,6 +41,7 @@ export interface MonthlyDependencies {
 
 export interface MonthlyOptions {
   dryRun: boolean;
+  refresh: boolean;
 }
 
 export interface TokyoMonthPeriod {
@@ -75,6 +76,7 @@ export async function runMonthly(
   const fetcher = new GitHubFetcher(
     dependencies.githubClient ?? new GhCliClient(),
     dependencies.cache ?? new FileRawCache(),
+    { refresh: options.refresh },
   );
   const events = (
     await Promise.all(

@@ -153,6 +153,20 @@ function createMemoryCache(): RawCache {
   };
 }
 
+function createCachedDataMock(): {
+  cache: RawCache;
+  get: ReturnType<typeof vi.fn<RawCache['get']>>;
+} {
+  const get = vi.fn<RawCache['get']>(async () => issues);
+  return {
+    cache: {
+      get,
+      set: vi.fn<RawCache['set']>(async () => undefined),
+    },
+    get,
+  };
+}
+
 describe('monthly CLI E2E', () => {
   let temporaryDirectory: string;
   let configPath: string;
@@ -232,6 +246,25 @@ describe('monthly CLI E2E', () => {
     expect(buildMonthlyMetricsTable(facts)).toContain(
       '| 作成 Issue 数 | 1件 |',
     );
+  });
+
+  it('bypasses cached data when --refresh is specified before the month', async () => {
+    const github = createGitHubMock();
+    const cached = createCachedDataMock();
+
+    const exitCode = await runCli(
+      ['monthly', '--refresh', '2026-10', '--dry-run'],
+      {
+        configPath,
+        githubClient: github,
+        cache: cached.cache,
+        output: () => undefined,
+      },
+    );
+
+    expect(exitCode).toBe(0);
+    expect(cached.get).not.toHaveBeenCalled();
+    expect(github.api).toHaveBeenCalled();
   });
 
   it('reports president and reviewer activity from November 2026 data in dry-run mode', async () => {
