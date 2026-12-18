@@ -199,6 +199,85 @@ describe('calculateQuestionTime', () => {
       longestMilliseconds: 0,
     });
   });
+
+  it('does not count an issue closed before the period with the label still attached', () => {
+    const events = [
+      label('label_added', 1, '2026-04-20T00:00:00Z', 'status:question'),
+      event('issue_closed', 1, '2026-04-25T00:00:00Z'),
+    ];
+
+    expect(calculateQuestionTime(events, period)).toEqual({
+      totalMilliseconds: 0,
+      longestMilliseconds: 0,
+    });
+  });
+
+  it('ends a question interval when the issue is closed during the period', () => {
+    const events = [
+      label('label_added', 1, '2026-04-30T00:00:00Z', 'status:question'),
+      event('issue_closed', 1, '2026-05-03T00:00:00Z'),
+    ];
+
+    expect(calculateQuestionTime(events, period)).toEqual({
+      totalMilliseconds: 2 * DAY,
+      longestMilliseconds: 2 * DAY,
+    });
+  });
+
+  it('counts through the period end when the issue is closed after the period', () => {
+    const events = [
+      label('label_added', 1, '2026-05-30T00:00:00Z', 'status:question'),
+      event('issue_closed', 1, '2026-06-02T00:00:00Z'),
+    ];
+
+    expect(calculateQuestionTime(events, period)).toEqual({
+      totalMilliseconds: 2 * DAY,
+      longestMilliseconds: 2 * DAY,
+    });
+  });
+
+  it('does not count time between closing the issue and removing the label', () => {
+    const events = [
+      label('label_added', 1, '2026-05-01T00:00:00Z', 'status:question'),
+      event('issue_closed', 1, '2026-05-03T00:00:00Z'),
+      label('label_removed', 1, '2026-05-05T00:00:00Z', 'status:question'),
+    ];
+
+    expect(calculateQuestionTime(events, period)).toEqual({
+      totalMilliseconds: 2 * DAY,
+      longestMilliseconds: 2 * DAY,
+    });
+  });
+
+  it('does not count a question label added after the issue is closed', () => {
+    const events = [
+      event('issue_closed', 1, '2026-05-03T00:00:00Z'),
+      label('label_added', 1, '2026-05-05T00:00:00Z', 'status:question'),
+    ];
+
+    expect(calculateQuestionTime(events, period)).toEqual({
+      totalMilliseconds: 0,
+      longestMilliseconds: 0,
+    });
+  });
+
+  it('does not let another issue closing affect an open question interval', () => {
+    const otherRepositoryClose = {
+      ...event('issue_closed', 1, '2026-05-02T00:00:00Z'),
+      repository: 'octo/other',
+    } satisfies NormalizedEvent;
+    const events = [
+      label('label_added', 1, '2026-05-01T00:00:00Z', 'status:question'),
+      event('issue_closed', 2, '2026-05-02T00:00:00Z'),
+      otherRepositoryClose,
+      label('label_removed', 1, '2026-05-04T00:00:00Z', 'status:question'),
+    ];
+
+    expect(calculateQuestionTime(events, period)).toEqual({
+      totalMilliseconds: 3 * DAY,
+      longestMilliseconds: 3 * DAY,
+    });
+  });
 });
 
 describe('countEscalations', () => {

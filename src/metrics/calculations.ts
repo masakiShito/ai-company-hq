@@ -204,23 +204,40 @@ export function calculateQuestionTime(
   period: MetricsPeriod,
 ): QuestionTime {
   const parsed = parsePeriod(period);
-  const labelEvents = events
+  const questionEvents = events
     .filter(
       (event) =>
-        (event.type === 'label_added' || event.type === 'label_removed') &&
-        event.subject === 'issue' &&
-        event.label === QUESTION_LABEL &&
+        (event.type === 'issue_closed' ||
+          ((event.type === 'label_added' || event.type === 'label_removed') &&
+            event.subject === 'issue' &&
+            event.label === QUESTION_LABEL)) &&
         Date.parse(event.timestamp) < parsed.end,
     )
-    .toSorted((left, right) => left.timestamp.localeCompare(right.timestamp));
+    .toSorted(
+      (left, right) =>
+        Date.parse(left.timestamp) - Date.parse(right.timestamp),
+    );
   const activeSince = new Map<string, number>();
+  const closedIssues = new Set<string>();
   const durations: number[] = [];
 
-  for (const event of labelEvents) {
+  for (const event of questionEvents) {
     const key = subjectKey(event);
     const timestamp = Date.parse(event.timestamp);
+    if (event.type === 'issue_closed') {
+      const addedAt = activeSince.get(key);
+      if (addedAt !== undefined) {
+        durations.push(Math.max(0, timestamp - Math.max(addedAt, parsed.start)));
+        activeSince.delete(key);
+      }
+      closedIssues.add(key);
+      continue;
+    }
+
     if (event.type === 'label_added') {
-      if (!activeSince.has(key)) activeSince.set(key, timestamp);
+      if (!closedIssues.has(key) && !activeSince.has(key)) {
+        activeSince.set(key, timestamp);
+      }
       continue;
     }
 
