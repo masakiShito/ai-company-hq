@@ -94,7 +94,7 @@ npm run newsletter -- daily 2026-11-07 --dry-run
 npm run newsletter -- monthly 2026-11 --dry-run
 ```
 
-GitHub API から取得した生データは `data/raw/` にキャッシュされます。
+GitHub API から取得した生データは `data/raw/` にキャッシュされます。対象期間の終了時刻以降に保存されたキャッシュだけを使い、それより古いエントリは GitHub API から再取得して上書きします。そのため、進行中の期間は常に再取得されます。`--refresh` を指定すると、保存時刻にかかわらずすべてのキャッシュを使わずに再取得します。
 
 ### 出力先
 

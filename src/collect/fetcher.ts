@@ -22,6 +22,7 @@ const PositiveIntegerSchema = z.number().int().positive();
 
 export interface GitHubFetcherOptions {
   refresh?: boolean;
+  cacheSavedAtOrAfter?: Date;
 }
 
 export class GitHubFetcher {
@@ -93,7 +94,10 @@ export class GitHubFetcher {
 
   private async fetch<T>(endpoint: string, schema: z.ZodType<T>): Promise<T> {
     if (!this.options.refresh) {
-      const cached = await this.cache.get(endpoint);
+      const cached = await this.cache.get(
+        endpoint,
+        this.options.cacheSavedAtOrAfter,
+      );
       if (cached !== undefined) {
         return schema.parse(cached);
       }

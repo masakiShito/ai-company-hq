@@ -9,7 +9,6 @@ import { loadCompanyConfig } from './collect/config.js';
 import { GitHubFetcher } from './collect/fetcher.js';
 import { GhCliClient, type GhApiClient } from './collect/gh-client.js';
 import { normalizeGitHubData } from './collect/normalizer.js';
-import { shouldRefreshPeriod } from './collect/refresh.js';
 import type { NormalizedEvent } from './collect/schemas.js';
 import {
   buildFacts,
@@ -181,7 +180,10 @@ export async function runDaily(
   const fetcher = new GitHubFetcher(
     dependencies.githubClient ?? new GhCliClient(),
     dependencies.cache ?? new FileRawCache(),
-    { refresh: shouldRefreshPeriod(options.refresh, period) },
+    {
+      refresh: options.refresh,
+      cacheSavedAtOrAfter: new Date(period.end),
+    },
   );
   const events = (
     await Promise.all(

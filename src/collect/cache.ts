@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 export interface RawCache {
-  get(key: string): Promise<unknown | undefined>;
+  get(key: string, savedAtOrAfter?: Date): Promise<unknown | undefined>;
   set(key: string, value: unknown): Promise<void>;
 }
 
@@ -18,9 +18,19 @@ function isMissingFile(error: unknown): boolean {
 export class FileRawCache implements RawCache {
   constructor(private readonly directory = 'data/raw') {}
 
-  async get(key: string): Promise<unknown | undefined> {
+  async get(
+    key: string,
+    savedAtOrAfter?: Date,
+  ): Promise<unknown | undefined> {
     try {
-      const contents = await readFile(this.pathFor(key), 'utf8');
+      const cachePath = this.pathFor(key);
+      if (
+        savedAtOrAfter !== undefined &&
+        (await stat(cachePath)).mtimeMs < savedAtOrAfter.getTime()
+      ) {
+        return undefined;
+      }
+      const contents = await readFile(cachePath, 'utf8');
       const parsed: unknown = JSON.parse(contents);
       return parsed;
     } catch (error: unknown) {
