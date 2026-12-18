@@ -86,7 +86,11 @@ function createCachedDataMock(): {
   cache: RawCache;
   get: ReturnType<typeof vi.fn<RawCache['get']>>;
 } {
-  const get = vi.fn<RawCache['get']>(async () => issues);
+  const get = vi.fn<RawCache['get']>(async (endpoint) => {
+    if (endpoint.includes('issues?state=all')) return issues;
+    if (endpoint.includes('pulls?state=all')) return pullRequests;
+    return [];
+  });
   return {
     cache: {
       get,
@@ -116,6 +120,7 @@ describe('daily CLI E2E', () => {
   });
 
   afterEach(async () => {
+    vi.useRealTimers();
     await rm(temporaryDirectory, { recursive: true, force: true });
   });
 
@@ -191,6 +196,42 @@ describe('daily CLI E2E', () => {
     expect(exitCode).toBe(0);
     expect(cached.get).not.toHaveBeenCalled();
     expect(github.api).toHaveBeenCalled();
+  });
+
+  it('automatically bypasses cached data for today', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-27T03:00:00.000Z'));
+    const github = createGitHubMock();
+    const cached = createCachedDataMock();
+
+    const exitCode = await runCli(['daily', '2026-11-27', '--dry-run'], {
+      configPath,
+      githubClient: github.client,
+      cache: cached.cache,
+      output: () => undefined,
+    });
+
+    expect(exitCode).toBe(0);
+    expect(cached.get).not.toHaveBeenCalled();
+    expect(github.api).toHaveBeenCalled();
+  });
+
+  it('uses cached data for a completed day', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-27T03:00:00.000Z'));
+    const github = createGitHubMock();
+    const cached = createCachedDataMock();
+
+    const exitCode = await runCli(['daily', '2026-11-01', '--dry-run'], {
+      configPath,
+      githubClient: github.client,
+      cache: cached.cache,
+      output: () => undefined,
+    });
+
+    expect(exitCode).toBe(0);
+    expect(cached.get).toHaveBeenCalled();
+    expect(github.api).not.toHaveBeenCalled();
   });
 
   it('returns exit code 1 on repeated report validation failure', async () => {
