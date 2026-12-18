@@ -8,7 +8,6 @@ import { FileRawCache } from './collect/cache.js';
 import { loadCompanyConfig } from './collect/config.js';
 import { GitHubFetcher } from './collect/fetcher.js';
 import { GhCliClient, type GhApiClient } from './collect/gh-client.js';
-import { shouldRefreshPeriod } from './collect/refresh.js';
 import {
   buildEmployeeActivities,
   collectRepository,
@@ -77,7 +76,10 @@ export async function runMonthly(
   const fetcher = new GitHubFetcher(
     dependencies.githubClient ?? new GhCliClient(),
     dependencies.cache ?? new FileRawCache(),
-    { refresh: shouldRefreshPeriod(options.refresh, period) },
+    {
+      refresh: options.refresh,
+      cacheSavedAtOrAfter: new Date(period.end),
+    },
   );
   const events = (
     await Promise.all(

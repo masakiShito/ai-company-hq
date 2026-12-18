@@ -153,6 +153,39 @@ describe('GitHubFetcher', () => {
     );
   });
 
+  it('reuses fresh entries and refetches only stale entries', async () => {
+    const dependencies = createDependencies();
+    const periodEnd = new Date('2026-11-02T15:00:00.000Z');
+    const issueComment = {
+      issue_url: 'https://api.github.com/repos/octo/example/issues/1',
+      created_at: '2026-11-02T00:00:00Z',
+      user: { login: 'bob' },
+      body: 'Fresh comment',
+    };
+    dependencies.get.mockImplementation(async (endpoint, savedAtOrAfter) => {
+      expect(savedAtOrAfter).toEqual(periodEnd);
+      return endpoint.includes('issues?state=all') ? [issue] : undefined;
+    });
+    dependencies.api.mockResolvedValue([issueComment]);
+    const fetcher = new GitHubFetcher(
+      dependencies.client,
+      dependencies.cache,
+      { cacheSavedAtOrAfter: periodEnd },
+    );
+
+    await expect(fetcher.fetchIssues('octo/example')).resolves.toEqual([issue]);
+    await expect(fetcher.fetchIssueComments('octo/example')).resolves.toEqual([
+      issueComment,
+    ]);
+
+    expect(dependencies.api).toHaveBeenCalledOnce();
+    expect(dependencies.set).toHaveBeenCalledOnce();
+    expect(dependencies.set).toHaveBeenCalledWith(
+      '/repos/octo/example/issues/comments?per_page=100',
+      [issueComment],
+    );
+  });
+
   it('rejects an invalid API response and does not cache it', async () => {
     const dependencies = createDependencies();
     dependencies.api.mockResolvedValue([{ ...issue, number: '1' }]);

@@ -82,11 +82,14 @@ function createMemoryCache(): RawCache {
   };
 }
 
-function createCachedDataMock(): {
+function createCachedDataMock(savedAt: Date): {
   cache: RawCache;
   get: ReturnType<typeof vi.fn<RawCache['get']>>;
 } {
-  const get = vi.fn<RawCache['get']>(async (endpoint) => {
+  const get = vi.fn<RawCache['get']>(async (endpoint, savedAtOrAfter) => {
+    if (savedAtOrAfter !== undefined && savedAt < savedAtOrAfter) {
+      return undefined;
+    }
     if (endpoint.includes('issues?state=all')) return issues;
     if (endpoint.includes('pulls?state=all')) return pullRequests;
     return [];
@@ -181,7 +184,7 @@ describe('daily CLI E2E', () => {
 
   it('bypasses cached data when --refresh is specified before the date', async () => {
     const github = createGitHubMock();
-    const cached = createCachedDataMock();
+    const cached = createCachedDataMock(new Date('2026-11-01T15:00:00.000Z'));
 
     const exitCode = await runCli(
       ['daily', '--refresh', '2026-11-01', '--dry-run'],
@@ -198,11 +201,9 @@ describe('daily CLI E2E', () => {
     expect(github.api).toHaveBeenCalled();
   });
 
-  it('automatically bypasses cached data for today', async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-11-27T03:00:00.000Z'));
+  it('bypasses cache saved before the end of an in-progress day', async () => {
     const github = createGitHubMock();
-    const cached = createCachedDataMock();
+    const cached = createCachedDataMock(new Date('2026-11-27T03:00:00.000Z'));
 
     const exitCode = await runCli(['daily', '2026-11-27', '--dry-run'], {
       configPath,
@@ -212,15 +213,32 @@ describe('daily CLI E2E', () => {
     });
 
     expect(exitCode).toBe(0);
-    expect(cached.get).not.toHaveBeenCalled();
+    expect(cached.get).toHaveBeenCalledWith(
+      expect.any(String),
+      new Date('2026-11-27T15:00:00.000Z'),
+    );
     expect(github.api).toHaveBeenCalled();
   });
 
-  it('uses cached data for a completed day', async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-11-27T03:00:00.000Z'));
+  it('bypasses cache saved before the end of a completed day', async () => {
     const github = createGitHubMock();
-    const cached = createCachedDataMock();
+    const cached = createCachedDataMock(new Date('2026-11-01T14:59:59.000Z'));
+
+    const exitCode = await runCli(['daily', '2026-11-01', '--dry-run'], {
+      configPath,
+      githubClient: github.client,
+      cache: cached.cache,
+      output: () => undefined,
+    });
+
+    expect(exitCode).toBe(0);
+    expect(cached.get).toHaveBeenCalled();
+    expect(github.api).toHaveBeenCalled();
+  });
+
+  it('uses cache saved exactly at the end of a completed day', async () => {
+    const github = createGitHubMock();
+    const cached = createCachedDataMock(new Date('2026-11-01T15:00:00.000Z'));
 
     const exitCode = await runCli(['daily', '2026-11-01', '--dry-run'], {
       configPath,

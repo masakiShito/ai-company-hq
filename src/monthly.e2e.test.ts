@@ -153,11 +153,14 @@ function createMemoryCache(): RawCache {
   };
 }
 
-function createCachedDataMock(): {
+function createCachedDataMock(savedAt: Date): {
   cache: RawCache;
   get: ReturnType<typeof vi.fn<RawCache['get']>>;
 } {
-  const get = vi.fn<RawCache['get']>(async (endpoint) => {
+  const get = vi.fn<RawCache['get']>(async (endpoint, savedAtOrAfter) => {
+    if (savedAtOrAfter !== undefined && savedAt < savedAtOrAfter) {
+      return undefined;
+    }
     if (endpoint.includes('issues?state=all')) return issues;
     if (endpoint.includes('pulls?state=all')) return pullRequests;
     return [];
@@ -255,7 +258,7 @@ describe('monthly CLI E2E', () => {
 
   it('bypasses cached data when --refresh is specified before the month', async () => {
     const github = createGitHubMock();
-    const cached = createCachedDataMock();
+    const cached = createCachedDataMock(new Date('2026-10-31T15:00:00.000Z'));
 
     const exitCode = await runCli(
       ['monthly', '--refresh', '2026-10', '--dry-run'],
@@ -272,11 +275,9 @@ describe('monthly CLI E2E', () => {
     expect(github.api).toHaveBeenCalled();
   });
 
-  it('automatically bypasses cached data for this month', async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-11-27T03:00:00.000Z'));
+  it('bypasses cache saved before the end of an in-progress month', async () => {
     const github = createGitHubMock();
-    const cached = createCachedDataMock();
+    const cached = createCachedDataMock(new Date('2026-11-27T03:00:00.000Z'));
 
     const exitCode = await runCli(['monthly', '2026-11', '--dry-run'], {
       configPath,
@@ -286,15 +287,32 @@ describe('monthly CLI E2E', () => {
     });
 
     expect(exitCode).toBe(0);
-    expect(cached.get).not.toHaveBeenCalled();
+    expect(cached.get).toHaveBeenCalledWith(
+      expect.any(String),
+      new Date('2026-11-30T15:00:00.000Z'),
+    );
     expect(github.api).toHaveBeenCalled();
   });
 
-  it('uses cached data for a completed month', async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-11-27T03:00:00.000Z'));
+  it('bypasses cache saved before the end of a completed month', async () => {
     const github = createGitHubMock();
-    const cached = createCachedDataMock();
+    const cached = createCachedDataMock(new Date('2026-10-31T14:59:59.000Z'));
+
+    const exitCode = await runCli(['monthly', '2026-10', '--dry-run'], {
+      configPath,
+      githubClient: github,
+      cache: cached.cache,
+      output: () => undefined,
+    });
+
+    expect(exitCode).toBe(0);
+    expect(cached.get).toHaveBeenCalled();
+    expect(github.api).toHaveBeenCalled();
+  });
+
+  it('uses cache saved exactly at the end of a completed month', async () => {
+    const github = createGitHubMock();
+    const cached = createCachedDataMock(new Date('2026-10-31T15:00:00.000Z'));
 
     const exitCode = await runCli(['monthly', '2026-10', '--dry-run'], {
       configPath,

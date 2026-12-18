@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -62,6 +62,31 @@ describe('FileRawCache', () => {
     await cache.set('key', { version: 2 });
 
     await expect(cache.get('key')).resolves.toEqual({ version: 2 });
+  });
+
+  it('does not return an entry saved before the required time', async () => {
+    const { cache, directory } = await createCache();
+    const savedAt = new Date('2026-11-01T14:59:59.000Z');
+    await cache.set('key', { version: 1 });
+    await utimes(path.join(directory, filenameFor('key')), savedAt, savedAt);
+
+    await expect(
+      cache.get('key', new Date('2026-11-01T15:00:00.000Z')),
+    ).resolves.toBeUndefined();
+  });
+
+  it.each([
+    ['exactly at', new Date('2026-11-01T15:00:00.000Z')],
+    ['after', new Date('2026-11-01T15:00:01.000Z')],
+  ])('returns an entry saved %s the required time', async (_label, savedAt) => {
+    const { cache, directory } = await createCache();
+    const requiredTime = new Date('2026-11-01T15:00:00.000Z');
+    await cache.set('key', { version: 1 });
+    await utimes(path.join(directory, filenameFor('key')), savedAt, savedAt);
+
+    await expect(cache.get('key', requiredTime)).resolves.toEqual({
+      version: 1,
+    });
   });
 
   it('propagates invalid cached JSON', async () => {
