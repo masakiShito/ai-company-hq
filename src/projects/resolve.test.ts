@@ -20,6 +20,7 @@ function registry(originPath = '.', merge?: 'auto' | 'president'): string {
 function gitReturning(
   origin: string,
   repositoryRoot = headquartersRoot,
+  pushUrls = origin,
 ): RunGit {
   return vi.fn((args, cwd) => {
     if (args[0] === 'rev-parse') {
@@ -27,6 +28,9 @@ function gitReturning(
     }
     if (args.join(' ') === 'remote get-url origin') {
       return origin;
+    }
+    if (args.join(' ') === 'remote get-url --push --all origin') {
+      return pushUrls;
     }
     throw new Error(`Unexpected Git call: ${args.join(' ')}`);
   });
@@ -81,6 +85,17 @@ describe('resolveProject', () => {
     'git@gitlab.com:owner/repository.git',
     'ssh://owner@github.com/owner/repository',
     'https://github.com/owner/another',
+    'https:github.com/masakiShito/ai-company-hq',
+    'https:/github.com/masakiShito/ai-company-hq',
+    'https:\\\\github.com\\masakiShito\\ai-company-hq',
+    'https://github.com:8443/owner/repository',
+    'ssh://git@github.com:2222/owner/repository',
+    'https://github.com/owner/repository?x=1',
+    'https://github.com/owner/repository#x',
+    'https://github.com/evil/../owner/repository',
+    'https://github.com@evil.com/owner/repository',
+    'https://github.com.evil.com/owner/repository',
+    'https://github.com/owner/repository/extra',
   ])('rejects a non-matching origin: %s', (origin) => {
     expect(() =>
       resolveProject('app', {
@@ -89,6 +104,23 @@ describe('resolveProject', () => {
         readFile: () => registry(),
       }),
     ).toThrow('Project origin does not match registry');
+  });
+
+  it('rejects the project when any push URL does not match', () => {
+    expect(() =>
+      resolveProject('app', {
+        cwd: '/execution/path',
+        runGit: gitReturning(
+          'https://github.com/owner/repository',
+          headquartersRoot,
+          [
+            'git@github.com:owner/repository.git',
+            'https://evil.example/owner/repository',
+          ].join('\n'),
+        ),
+        readFile: () => registry(),
+      }),
+    ).toThrow('Project push URL does not match registry');
   });
 
   it('rejects a path that is not the repository root', () => {
@@ -102,6 +134,40 @@ describe('resolveProject', () => {
         readFile: () => registry('child'),
       }),
     ).toThrow('Project path is not a Git repository root');
+  });
+
+  it.each([
+    ['a symbolic link to the repository root', '/company/real-app'],
+    ['a path with different letter casing', '/Company/app'],
+  ])('rejects %s', (_description, repositoryRoot) => {
+    expect(() =>
+      resolveProject('app', {
+        cwd: '/execution/path',
+        runGit: gitReturning(
+          'https://github.com/owner/repository',
+          repositoryRoot,
+        ),
+        readFile: () => registry('app'),
+      }),
+    ).toThrow('Project path is not a Git repository root');
+  });
+
+  it('reports the project name and path when the path cannot be inspected', () => {
+    const git = gitReturning('https://github.com/owner/repository');
+    vi.mocked(git).mockImplementation((args, cwd) => {
+      if (cwd === '/execution/path') {
+        return headquartersRoot;
+      }
+      throw new Error(`spawnSync git ENOENT: ${args.join(' ')}`);
+    });
+
+    expect(() =>
+      resolveProject('app', {
+        cwd: '/execution/path',
+        runGit: git,
+        readFile: () => registry('missing'),
+      }),
+    ).toThrow('Failed to inspect project "app" at path: /company/missing');
   });
 
   it.each(['missing', 'constructor'])('rejects unknown project %s', (name) => {

@@ -1,8 +1,9 @@
 import path from 'node:path';
 import { z } from 'zod';
 
-const projectNameSchema = z.string().regex(/^[a-z][a-z0-9-]*$/);
-const repositorySchema = z.string().regex(/^[^/\s]+\/[^/\s]+$/);
+const projectNamePattern = /^[a-z][a-z0-9-]*$/;
+const projectNameSchema = z.string().regex(projectNamePattern);
+const repositorySchema = z.string().regex(/^(?!.*\.git$)[^/\s]+\/[^/\s]+$/i);
 
 const projectSchema = z
   .object({
@@ -15,9 +16,27 @@ const projectSchema = z
   })
   .strict();
 
+const projectsSchema = z.preprocess(
+  (value, context) => {
+    if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+      for (const name of Object.keys(value)) {
+        if (!projectNamePattern.test(name)) {
+          context.addIssue({
+            code: 'custom',
+            message: 'Invalid project name',
+            path: [name],
+          });
+        }
+      }
+    }
+    return value;
+  },
+  z.record(projectNameSchema, projectSchema),
+);
+
 export const projectRegistrySchema = z
   .object({
-    projects: z.record(projectNameSchema, projectSchema),
+    projects: projectsSchema,
   })
   .strict()
   .superRefine((registry, context) => {

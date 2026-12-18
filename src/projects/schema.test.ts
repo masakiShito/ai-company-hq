@@ -28,6 +28,10 @@ describe('projectRegistrySchema', () => {
       { projects: { app: { repo: 'name', path: '.' } } },
     ],
     [
+      'a repository ending in .git',
+      { projects: { app: { repo: 'owner/name.git', path: '.' } } },
+    ],
+    [
       'an invalid merge mode',
       { projects: { app: { repo: 'owner/name', path: '.', merge: 'yes' } } },
     ],
@@ -42,6 +46,16 @@ describe('projectRegistrySchema', () => {
     ['an unknown root field', { projects: {}, extra: true }],
   ])('rejects %s', (_description, value) => {
     expect(() => projectRegistrySchema.parse(value)).toThrow();
+  });
+
+  it('rejects __proto__ as a project name before parsing the record', () => {
+    const registry = JSON.parse(
+      '{"projects":{"__proto__":{"repo":"bad"},"app":{"repo":"owner/name","path":"."}}}',
+    );
+
+    expect(() => projectRegistrySchema.parse(registry)).toThrow(
+      'Invalid project name',
+    );
   });
 
   it('rejects duplicate repositories case-insensitively', () => {

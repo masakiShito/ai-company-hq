@@ -21,29 +21,14 @@ interface ResolveProjectOptions {
 
 function normalizeGitHubRepository(remote: string): string | undefined {
   const value = remote.trim();
-  const scpMatch = /^git@github\.com:([^/\s]+)\/([^/\s]+?)(?:\.git)?$/i.exec(
-    value,
-  );
-  if (scpMatch) {
-    return `${scpMatch[1]}/${scpMatch[2]}`.toLowerCase();
-  }
-
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    return undefined;
-  }
-
-  if (
-    !['https:', 'ssh:'].includes(url.protocol) ||
-    url.hostname.toLowerCase() !== 'github.com' ||
-    (url.protocol === 'ssh:' && url.username !== 'git')
-  ) {
-    return undefined;
-  }
-
-  const match = /^\/([^/]+)\/([^/]+?)(?:\.git)?\/?$/i.exec(url.pathname);
+  const match =
+    /^git@github\.com:([^/\s\\?#]+)\/([^/\s\\?#]+?)(?:\.git)?$/i.exec(value) ??
+    /^https:\/\/(?:[^/@\s\\?#]+@)?github\.com\/([^/\s\\?#]+)\/([^/\s\\?#]+?)(?:\.git)?\/?$/i.exec(
+      value,
+    ) ??
+    /^ssh:\/\/git@github\.com\/([^/\s\\?#]+)\/([^/\s\\?#]+?)(?:\.git)?\/?$/i.exec(
+      value,
+    );
   return match ? `${match[1]}/${match[2]}`.toLowerCase() : undefined;
 }
 
@@ -70,9 +55,17 @@ export function resolveProject(
 
   const project = registry.projects[name];
   const projectPath = path.resolve(headquartersRoot, project.path);
-  const repositoryRoot = path.resolve(
-    git(['rev-parse', '--show-toplevel'], projectPath),
-  );
+  let repositoryRoot: string;
+  try {
+    repositoryRoot = path.resolve(
+      git(['rev-parse', '--show-toplevel'], projectPath),
+    );
+  } catch (error) {
+    throw new Error(
+      `Failed to inspect project "${name}" at path: ${projectPath}`,
+      { cause: error },
+    );
+  }
   if (repositoryRoot !== projectPath) {
     throw new Error(
       `Project path is not a Git repository root: ${projectPath}`,
@@ -82,6 +75,21 @@ export function resolveProject(
   const origin = git(['remote', 'get-url', 'origin'], projectPath);
   if (normalizeGitHubRepository(origin) !== project.repo.toLowerCase()) {
     throw new Error(`Project origin does not match registry: ${project.repo}`);
+  }
+
+  const pushUrls = git(
+    ['remote', 'get-url', '--push', '--all', 'origin'],
+    projectPath,
+  ).split(/\r?\n/);
+  if (
+    pushUrls.some(
+      (pushUrl) =>
+        normalizeGitHubRepository(pushUrl) !== project.repo.toLowerCase(),
+    )
+  ) {
+    throw new Error(
+      `Project push URL does not match registry: ${project.repo}`,
+    );
   }
 
   return {
