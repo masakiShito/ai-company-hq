@@ -56,11 +56,14 @@
 
 この一覧を正とし、判定コードはこれに合わせる。AI が自分への審査や権限を緩める変更を、自分で通せないようにするため。
 
-**全案件（本社を含む）**：`CLAUDE.md` / `AGENTS.md` / `docs/CONVENTIONS.md` / `.claude/` / `.mcp.json` / `.github/workflows/`
+**全案件（本社を含む）**
+- どの階層にあっても対象：`CLAUDE.md` / `CLAUDE.local.md` / `AGENTS.md` / `AGENTS.override.md` / `.claude/` / `.codex/`
+- リポジトリのルートからのパスで判定：`.mcp.json` / `docs/CONVENTIONS.md` / `.github/workflows/`
 
-**本社だけ**：`projects.json` / `package.json` / `eslint.config.js` / `vitest.config.ts` / `tsconfig.json` / `scripts/codex-run.sh` / `src/projects/`（案件の解決、マージの判定、専用マージコマンドを置く） / `docs/requirements/multi-project.md`
+**本社だけ**（ルートからのパスで判定）：`projects.json` / `package.json` / `package-lock.json` / `eslint.config.js` / `vitest.config.ts` / `tsconfig.json` / `scripts/codex-run.sh` / `src/projects/`（案件の解決、マージの判定、専用マージコマンドを置く） / `docs/requirements/multi-project.md`
 
-本社かどうかは、案件名ではなく `repo` で判定する。
+ファイル名の比較では大文字小文字を区別しない。本社かどうかは、案件名ではなく `repo` で判定する。
+`src/projects/` は、保護対象でない本社のコードを import しない（保護の外から判定を変えられないようにするため）。
 `characters/` は語り口だけを定め、判定基準に影響しないと決めているため含めない。
 
 ### 仕組みが完成するまで
