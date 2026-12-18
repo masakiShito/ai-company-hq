@@ -157,7 +157,11 @@ function createCachedDataMock(): {
   cache: RawCache;
   get: ReturnType<typeof vi.fn<RawCache['get']>>;
 } {
-  const get = vi.fn<RawCache['get']>(async () => issues);
+  const get = vi.fn<RawCache['get']>(async (endpoint) => {
+    if (endpoint.includes('issues?state=all')) return issues;
+    if (endpoint.includes('pulls?state=all')) return pullRequests;
+    return [];
+  });
   return {
     cache: {
       get,
@@ -186,6 +190,7 @@ describe('monthly CLI E2E', () => {
   });
 
   afterEach(async () => {
+    vi.useRealTimers();
     await rm(temporaryDirectory, { recursive: true, force: true });
   });
 
@@ -265,6 +270,42 @@ describe('monthly CLI E2E', () => {
     expect(exitCode).toBe(0);
     expect(cached.get).not.toHaveBeenCalled();
     expect(github.api).toHaveBeenCalled();
+  });
+
+  it('automatically bypasses cached data for this month', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-27T03:00:00.000Z'));
+    const github = createGitHubMock();
+    const cached = createCachedDataMock();
+
+    const exitCode = await runCli(['monthly', '2026-11', '--dry-run'], {
+      configPath,
+      githubClient: github,
+      cache: cached.cache,
+      output: () => undefined,
+    });
+
+    expect(exitCode).toBe(0);
+    expect(cached.get).not.toHaveBeenCalled();
+    expect(github.api).toHaveBeenCalled();
+  });
+
+  it('uses cached data for a completed month', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-27T03:00:00.000Z'));
+    const github = createGitHubMock();
+    const cached = createCachedDataMock();
+
+    const exitCode = await runCli(['monthly', '2026-10', '--dry-run'], {
+      configPath,
+      githubClient: github,
+      cache: cached.cache,
+      output: () => undefined,
+    });
+
+    expect(exitCode).toBe(0);
+    expect(cached.get).toHaveBeenCalled();
+    expect(github.api).not.toHaveBeenCalled();
   });
 
   it('reports president and reviewer activity from November 2026 data in dry-run mode', async () => {
