@@ -2,8 +2,22 @@
 # 組織運用に必要なラベルを作成する（既存なら更新）
 set -euo pipefail
 
+if (( $# > 1 )); then
+  echo "Usage: bash scripts/setup-labels.sh [project-name]" >&2
+  exit 1
+fi
+
+project_name="${1-hq}"
+project_json="$(npm run -s project -- "$project_name")"
+repo="$(node -e '
+const input = [];
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", (chunk) => input.push(chunk));
+process.stdin.on("end", () => process.stdout.write(JSON.parse(input.join("")).repo));
+' <<< "$project_json")"
+
 create() {
-  gh label create "$1" --color "$2" --description "$3" --force
+  gh label create "$1" --repo "$repo" --color "$2" --description "$3" --force
 }
 
 create "status:todo"              "ededed" "未着手"
