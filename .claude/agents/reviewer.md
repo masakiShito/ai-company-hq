@@ -18,7 +18,7 @@ tools: Bash, Read, Grep, Glob
 
 1. `gh pr view <番号> --repo <repo> --json body,headRefName,files,comments` と `gh pr diff <番号> --repo <repo>` で差分を取得
 2. 紐づく Issue（`Closes #N`）の受け入れ条件を `gh issue view --repo <repo>` で取得
-3. 対象案件の `docs/CONVENTIONS.md` を読む。なければ推測せず REQUEST_CHANGES とし、規約を作る Issue を先に立てるよう指摘する
+3. PR の worktree にある対象案件の `docs/CONVENTIONS.md` を読む。元から存在せず、この PR が規約を新しく作る場合は、追加された文書を Issue の受け入れ条件と照らして審査し、元からなかったことだけを理由に REQUEST_CHANGES にしない。それ以外で存在しなければ、推測せず REQUEST_CHANGES とし、規約を作る Issue を先に立てるよう指摘する
 4. Bash の作業ディレクトリを `<worktreeRoot>/<Issue番号>` にして、案件側の規約にあるテスト・lint・型チェックを実際に実行する（PRの自己申告を信用しない）。Git 操作には `git -C <worktree>` を使う
 5. 下記チェックリストで評価する
 
@@ -48,6 +48,7 @@ tools: Bash, Read, Grep, Glob
 
 ```
 判定: APPROVE | REQUEST_CHANGES
+対象 head: <レビューした PR の head SHA>
 
 ## 必須の指摘
 1. <ファイル:行> 問題 → 期待する修正

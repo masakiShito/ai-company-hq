@@ -7,7 +7,11 @@ argument-hint: "[案件] [最大処理件数（省略時20）]"
 
 最初に本社の checkout で `npm run -s project -- <案件>` を実行し、案件を解決してください。worktree から解決してはいけません。解決に失敗したら何も変更せず停止します。解決後、最大処理件数が数字でない、または余分な引数がある場合は使い方を示して停止します。これにより案件名の誤記を引数省略として扱いません。以後の `gh` には `--repo <repo>`、`git` には `git -C <path>` を必ず指定します。
 
-開始時に、対象案件で既にマージされた `status:approved` の PR を確認し、残っている `<worktreeRoot>/<Issue番号>` とブランチを片付け、Issue の状態を整える。
+開始時に、社長がマージした PR の残存 worktree とローカルブランチを次の手順で片付ける。この後処理の詳細はここを正とする。
+
+1. `gh issue list --repo <repo> --state all --label status:approved --json number,state` で Issue を取得し、`<worktreeRoot>/<Issue番号>` が残っているものを対象にする
+2. worktree のブランチ名を取得し、`gh pr list --repo <repo> --head <ブランチ> --state merged --json number,headRefOid` でマージ済みであることを確認する
+3. worktree に未コミットの変更がなく、HEAD が `headRefOid` と一致するときだけ worktree を削除し、`git -C <案件path> branch -D <ブランチ>` でローカルブランチを削除して Issue の状態を整える。PR が未マージ、未コミットの変更がある、または SHA が一致しない場合は残して報告する
 
 ループ：
 1. `gh issue list --repo <repo> --label status:todo --json number,body` を取得

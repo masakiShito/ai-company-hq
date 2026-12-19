@@ -10,6 +10,7 @@ argument-hint: "[案件] <issue番号>"
 1. `gh issue view <Issue番号> --repo <repo>` で本文と依存を確認する。`Depends on #N` の依存先 Issue が close（PR マージ済み）でなければ停止して報告
 2. Issue のラベルを `status:in-progress` に変更
 3. 案件パスを fetch する。本社 checkout から、解決結果と一致する `../wt/<案件>` を `mkdir -p` し、`<worktreeRoot>/<Issue番号>` に `origin/main` から worktree と `feat/<Issue番号>-<短い説明>` ブランチを作る。すべての Git 操作は `git -C <案件path> ...` で行う
-4. `pm` subagent に案件の解決結果と Codex への実装指示作成を依頼する（テンプレートは pm.md）。指示ファイルは `<logDirectory>/prompt-<Issue番号>.md` に置く
-5. PR が作成されたらラベルを `status:review` に変更し、PR 番号を報告
-6. PR が作成されず質問で止まった場合は `status:question` を付けて停止
+4. worktree 作成後、案件側の `docs/CONVENTIONS.md` に依存インストールのコマンドがあれば、worktree で実行する。規約を新しく作る Issue では Issue 本文の指定に従う
+5. `pm` subagent に案件の解決結果と Codex への実装指示作成を依頼する（テンプレートは pm.md）。指示ファイルは `<logDirectory>/prompt-<Issue番号>.md` に置く
+6. PR が作成されたらラベルを `status:review` に変更し、PR 番号を報告
+7. PR が作成されず質問で止まった場合は `status:question` を付けて停止

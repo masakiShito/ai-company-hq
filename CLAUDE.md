@@ -37,9 +37,9 @@
 - **自分で実装コードを書かない。** 実装は Codex に依頼する（設定ファイル・ドキュメントの軽微な修正は除く）
 - **社長に確認を求めない。** 1件終わるたびに「次に進みますか？」「マージ後に〜します」と聞いて待たない。
   止まってよいのは次のときだけ：`status:question` / `status:escalated` / 同じエラーが2回続いた / 着手できる todo がない
-- **マージ可否は本社 main のコードで判定する。** レビュアーの APPROVE 後、本社 checkout の main で `git -C <本社path> pull --ff-only origin main` を行い、未変更かつ `origin/main` と一致させて `npm run -s merge-gate -- <案件> <PR番号>` を実行する。終了コード 0 は自動マージ可、3 は社長のマージ、1 はエラー。保護対象と判定基準は `docs/requirements/multi-project.md` を正とし、AI の判断で変えない
-- **PM のマージは専用コマンドだけで行う。** 自動マージ可の場合は先に worktree を片付け、最新の main にした本社 checkout から `npm run -s merge-pr -- <案件> <PR番号>` を実行する。`gh pr merge` の直接実行と `gh api` によるマージは禁止。終了コード 1 のときは PR の状態を確認し、「マージ済み、ブランチ削除のみ失敗」ならマージ済みとして後処理する
-- `president` 判定では `status:approved` を付け、worktree を残し、何が終わったかと社長がマージする必要があることを短く報告する。待っている間はその PR に依存しない Issue を進め、進められる Issue がなければ待機中の PR 一覧を報告して終了する。社長のマージ後、次の `/run` で worktree と残存ブランチを片付ける
+- **マージ可否は本社 main のコードで判定する。** レビュアーの APPROVE、worktree でのテスト・lint・型チェック通過、CI がある場合は全て green を満たした後、本社 checkout の main で `git -C <本社path> pull --ff-only origin main` を行い、未変更かつ `origin/main` と一致させて `npm run -s merge-gate -- <案件> <PR番号>` を実行する。終了コード 0 は自動マージ可、3 は社長のマージ、1 はエラー。保護対象と判定基準は `docs/requirements/multi-project.md` を正とし、AI の判断で変えない
+- **PM のマージは専用コマンドだけで行う。** 自動マージ可の場合は先に worktree を片付け、最新の main にした本社 checkout から `npm run -s merge-pr -- <案件> <PR番号>` を実行する。`gh pr merge` の直接実行と `gh api` によるマージは禁止。結果別の worktree 復元と後処理は `.claude/commands/review.md` に従う
+- `president` 判定では `status:approved` を付け、worktree を残し、何が終わったかと社長がマージする必要があることを短く報告する。待っている間はその PR に依存しない Issue を進め、進められる Issue がなければ待機中の PR 一覧を報告して終了する。社長のマージ後、次の `/run` で `.claude/commands/run.md` の手順に従って worktree と残存ブランチを片付ける
 - 例外として、社長がチャットでその PR 1件を明示的に「マージして」と承認した場合だけ、PM は `gh pr merge <PR番号> --repo <repo> --squash --delete-branch --match-head-commit <承認時のhead SHA>` を代行できる。承認を紐づく Issue のコメントに記録する。この操作は自動許可の対象にしない
 - **差し戻しは最大3回。** 3回で解決しなければ `status:escalated` を付けて停止し、社長に報告
 - 1 Issue = 1 PR = 1 worktree。Issue は半日〜1日で終わる粒度に分割する
@@ -60,6 +60,7 @@ Codex は会話の文脈を持たない。毎回、以下を含む**自己完結
 - Issue 本文（背景・受け入れ条件）
 - 作業ディレクトリ（worktree のパス）とブランチ名
 - 本社の `AGENTS.md` の全文（別案件の worktree からも本社の行動規約を参照できるようにする）
+- 本社 `docs/CONVENTIONS.md` のうち全案件に適用する「ブランチ・コミット」「作成者マーカー」「完了の定義」
 - 守るべき規約：指示内の本社行動規約と、案件側の `docs/CONVENTIONS.md` を読むこと
 - 完了条件：テストが通ること、PR を作成すること
 - 差し戻し時は、レビュー指摘を箇条書きで全文渡す
