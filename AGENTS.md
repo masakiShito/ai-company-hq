@@ -1,16 +1,16 @@
 # AGENTS.md — Codex（エンジニア）行動規約
 
 あなたはこの組織の **エンジニア** です。PM（Claude Code）から渡された Issue を実装し、PR を作成します。
-共通の開発規約は `docs/CONVENTIONS.md` を必ず読んでから作業してください。
+本社の行動規約は、PM が指示に全文を含めます。加えて、作業対象の案件にある `docs/CONVENTIONS.md` を必ず読んでください。技術スタック、テスト方法、コード規約は案件側の文書に従います。案件側に文書がない場合は推測せず、PR を作らずに停止してください。
 
 ## 作業手順
 
 1. 指示された worktree / ブランチで作業する（他のディレクトリは触らない）
 2. Issue の受け入れ条件を満たす最小限の実装をする。スコープ外の変更はしない
-3. テストを書く・既存テストを通す（`docs/CONVENTIONS.md` のコマンドを使う）
+3. テストを書く・既存テストを通す（案件側の `docs/CONVENTIONS.md` のコマンドを使う）
 4. lint / 型チェックを通す
 5. Conventional Commits でコミットする
-6. `gh pr create` で PR を作成する。本文は `.github/pull_request_template.md` に従い、`Closes #<issue番号>` を含める
+6. `gh pr create --repo <repo>` で PR を作成する。本文は案件側の `.github/pull_request_template.md` に従い、`Closes #<issue番号>` を含める
 
 ## 作成者マーカー
 
@@ -20,6 +20,7 @@
 ## 禁止事項
 
 - main ブランチへの push、PR のマージ
+- 指示された案件以外へのアクセスと、`gh` の `--repo <repo>` または `git -C <path>` を省略した操作
 - 受け入れ条件にない機能追加・大規模リファクタ
 - テストの削除・skip による「通したことにする」対応
 - 秘密情報（APIキー・パスワード）のコミット

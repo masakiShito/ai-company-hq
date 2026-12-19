@@ -1,21 +1,27 @@
 ---
-description: todo の Issue がなくなるまで dev → review を自動で回す
-argument-hint: "[最大処理件数（省略時20）]"
+description: 案件の todo を dev → review で自動処理する
+argument-hint: "[案件] [最大処理件数（省略時20）]"
 ---
 
-自律モードで開発を回します。最大処理件数は「$ARGUMENTS」件（空なら20件）。
+引数を判別します。引数なし、または第1引数が数字だけなら案件を `hq` とし、その数字を最大処理件数（省略時20）とします。それ以外は第1引数を案件名、第2引数を最大処理件数（省略時20）とします。
+
+最初に本社の checkout で `npm run -s project -- <案件>` を実行し、案件を解決してください。worktree から解決してはいけません。解決に失敗したら何も変更せず停止します。解決後、最大処理件数が数字でない、または余分な引数がある場合は使い方を示して停止します。これにより案件名の誤記を引数省略として扱いません。以後の `gh` には `--repo <repo>`、`git` には `git -C <path>` を必ず指定します。
+
+開始時に、対象案件で既にマージされた `status:approved` の PR を確認し、残っている `<worktreeRoot>/<Issue番号>` とブランチを片付け、Issue の状態を整える。
 
 ループ：
-1. `gh issue list --label status:todo --json number,body` を取得
+1. `gh issue list --repo <repo> --label status:todo --json number,body` を取得
 2. 依存先がすべて close（マージ済み）の Issue を番号の小さい順に1件選ぶ。なければ終了
-3. `/dev` の手順で実装 → `/review` の手順でレビュー → APPROVE ならマージ
-   （マージで依存が解けた Issue が次の候補になる。1件ごとに社長へ確認せず 1 に戻る）
+3. `/dev` の手順で実装し、`/review` の手順でレビューする
+   - auto の PR は専用コマンドでマージし、マージで依存が解けた Issue を次の候補にする
+   - president の PR は `status:approved` のまま残し、その PR に依存しない次の Issue を選ぶ
 4. 件数上限に達したら終了
 
-終了時、以下を表で報告：
+終了時、以下を表で報告する：
 - マージした PR（Issue 番号・タイトル）
+- 社長のマージ待ち PR（Issue 番号・PR 番号・理由）
 - question / escalated で止まった Issue とその理由
 - 未着手の todo
 
-途中でエラー（CLI失敗・認証切れ等）が起きたら、その Issue に状況をコメントして次へ進む。
-同じエラーが2回続いたら全体を停止する。
+社長のマージ待ち以外に進められる Issue がなくなった場合は、待機中の PR 一覧を報告して終了する。
+途中でエラー（CLI失敗・認証切れ等）が起きたら、その Issue に状況をコメントして次へ進む。同じエラーが2回続いたら全体を停止する。
