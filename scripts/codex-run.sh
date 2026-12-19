@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # エンジニア（Codex）に仕事を依頼する唯一の窓口。
-# usage: scripts/codex-run.sh <issue番号> <worktreeの絶対パス> <指示ファイル>
-# ログは logs/codex/ に残る（社内報の一次資料）。
+# usage: scripts/codex-run.sh [<案件>] <issue番号> <worktreeの絶対パス> <指示ファイル>
+# ログは logs/codex/<案件>/ に残る（社内報の一次資料）。
 #
 # 見張り番：Codex が固まったら自動で打ち切る（exit 124）
 #   CODEX_IDLE_TIMEOUT_SEC  ログが更新されないまま待つ上限（既定 1500 秒＝25分）
@@ -10,38 +10,149 @@
 #   CODEX_EFFORT            推論の深さ（既定 medium）。~/.codex/config.toml の設定より優先する
 set -uo pipefail
 
-if [ $# -ne 3 ]; then
-  echo "usage: $0 <issue番号> <worktreeの絶対パス> <指示ファイル>" >&2
+usage() {
+  echo "usage: $0 [<案件>] <issue番号> <worktreeの絶対パス> <指示ファイル>" >&2
+  exit 2
+}
+
+if [ $# -eq 3 ]; then
+  PROJECT="hq"
+  ISSUE="$1"
+  WT="$2"
+  PROMPT_FILE="$3"
+elif [ $# -eq 4 ]; then
+  PROJECT="$1"
+  ISSUE="$2"
+  WT="$3"
+  PROMPT_FILE="$4"
+else
+  usage
+fi
+
+case "$ISSUE" in
+  '' | *[!0-9]*)
+    echo "Issue 番号は数字で指定してください: $ISSUE" >&2
+    exit 2
+    ;;
+esac
+
+case "$WT" in
+  /*) ;;
+  *)
+    echo "worktree は絶対パスで指定してください: $WT" >&2
+    exit 2
+    ;;
+esac
+
+[ -d "$WT" ] || { echo "worktree が見つかりません: $WT" >&2; exit 2; }
+[ -f "$PROMPT_FILE" ] || { echo "指示ファイルが見つかりません: $PROMPT_FILE" >&2; exit 2; }
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
+if ! PROJECT_JSON="$(cd "$ROOT" && npm run -s project -- "$PROJECT")"; then
   exit 2
 fi
 
-ISSUE="$1"
-WT="$2"
-PROMPT_FILE="$3"
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-LOG_DIR="$ROOT/logs/codex"
+json_field() {
+  node -e 'const value = JSON.parse(process.argv[1])[process.argv[2]]; if (typeof value !== "string") process.exit(1); process.stdout.write(value)' "$PROJECT_JSON" "$1"
+}
+
+if ! PROJECT_PATH="$(json_field path)" || ! LOG_DIR="$(json_field logDirectory)"; then
+  echo "案件の解決結果が不正です: $PROJECT" >&2
+  exit 2
+fi
+
+canonical_directory() {
+  (cd "$1" 2>/dev/null && pwd -P)
+}
+
+git_common_directory() {
+  local repository="$1"
+  local common
+  if ! common="$(git -C "$repository" rev-parse --git-common-dir 2>/dev/null)"; then
+    return 1
+  fi
+  case "$common" in
+    /*) canonical_directory "$common" ;;
+    *) canonical_directory "$repository/$common" ;;
+  esac
+}
+
+if ! WT="$(canonical_directory "$WT")" ||
+  ! WORKTREE_ROOT="$(git -C "$WT" rev-parse --show-toplevel 2>/dev/null)" ||
+  ! WORKTREE_ROOT="$(canonical_directory "$WORKTREE_ROOT")" ||
+  [ "$WORKTREE_ROOT" != "$WT" ]; then
+  echo "指定されたパスは Git worktree のルートではありません: $WT" >&2
+  exit 2
+fi
+
+if ! PROJECT_GIT_COMMON="$(git_common_directory "$PROJECT_PATH")" ||
+  ! WORKTREE_GIT_COMMON="$(git_common_directory "$WT")"; then
+  echo "Git 共通ディレクトリを確認できません: $WT" >&2
+  exit 2
+fi
+
+if [ "$WORKTREE_GIT_COMMON" != "$PROJECT_GIT_COMMON" ]; then
+  echo "worktree は案件 $PROJECT のリポジトリに属していません: $WT" >&2
+  exit 2
+fi
+
 mkdir -p "$LOG_DIR"
 LOG="$LOG_DIR/issue-${ISSUE}-$(date +%Y%m%d-%H%M%S).log"
 IDLE_LIMIT="${CODEX_IDLE_TIMEOUT_SEC:-1500}"
 EFFORT="${CODEX_EFFORT:-medium}"
 TOTAL_LIMIT="${CODEX_TOTAL_TIMEOUT_SEC:-3000}"
+POLL_INTERVAL="${CODEX_POLL_INTERVAL_SEC:-15}"
+TERMINATION_GRACE="${CODEX_TERMINATION_GRACE_SEC:-5}"
 
-[ -d "$WT" ] || { echo "worktree が見つかりません: $WT" >&2; exit 2; }
-[ -f "$PROMPT_FILE" ] || { echo "指示ファイルが見つかりません: $PROMPT_FILE" >&2; exit 2; }
+# Git の lock は許可しつつ、後続の Git 実行に影響する hooks と config は読み取り専用にする。
+# 一時ディレクトリは従来の workspace-write と同様に書き込みを許可する。
+FILESYSTEM_PERMISSIONS="$(node -e '
+const quote = JSON.stringify;
+const entries = new Map([
+  [":minimal", "read"],
+  [process.argv[1], "write"],
+  [process.argv[2], "write"],
+  [`${process.argv[2]}/hooks`, "read"],
+  [`${process.argv[2]}/config`, "read"],
+  ["/tmp", "write"],
+  [process.argv[3], "write"],
+]);
+process.stdout.write(`{${[...entries].map(([key, value]) => `${quote(key)}=${quote(value)}`).join(",")}}`);
+' "$WT" "$WORKTREE_GIT_COMMON" "${TMPDIR:-/tmp}")"
 
 echo "LOG: $LOG"
+
+CAFFEINATE_PID=""
+CAFFEINATE_COMMAND="${CODEX_CAFFEINATE_COMMAND:-caffeinate}"
+cleanup_caffeinate() {
+  if [ -n "$CAFFEINATE_PID" ] && kill -0 "$CAFFEINATE_PID" 2>/dev/null; then
+    kill "$CAFFEINATE_PID" 2>/dev/null || true
+  fi
+  if [ -n "$CAFFEINATE_PID" ]; then
+    wait "$CAFFEINATE_PID" 2>/dev/null || true
+  fi
+}
+trap cleanup_caffeinate EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM HUP
 
 # Codex を独立したプロセスグループで起動し、子プロセスごと止められるようにする
 set -m
 codex exec \
   --cd "$WT" \
-  --sandbox workspace-write \
-  --add-dir "$ROOT/.git" \
-  -c sandbox_workspace_write.network_access=true \
+  --strict-config \
+  -c default_permissions=codex-run \
+  -c "permissions.codex-run.filesystem=$FILESYSTEM_PERMISSIONS" \
+  -c permissions.codex-run.network.enabled=true \
   -c model_reasoning_effort="$EFFORT" \
   "$(cat "$PROMPT_FILE")" < /dev/null > "$LOG" 2>&1 &
 PID=$!
 set +m
+
+if command -v "$CAFFEINATE_COMMAND" >/dev/null 2>&1; then
+  "$CAFFEINATE_COMMAND" -i -w "$PID" &
+  CAFFEINATE_PID=$!
+fi
 
 START=$(date +%s)
 LAST_CHANGE=$START
@@ -49,7 +160,7 @@ LAST_SIZE=0
 REASON=""
 
 while kill -0 "$PID" 2>/dev/null; do
-  sleep 15
+  sleep "$POLL_INTERVAL"
   NOW=$(date +%s)
   SIZE=$(wc -c < "$LOG" | tr -d ' ')
   if [ "$SIZE" != "$LAST_SIZE" ]; then
@@ -68,7 +179,7 @@ done
 
 if [ -n "$REASON" ]; then
   kill -TERM -- "-$PID" 2>/dev/null
-  sleep 5
+  sleep "$TERMINATION_GRACE"
   kill -KILL -- "-$PID" 2>/dev/null
   wait "$PID" 2>/dev/null
   echo "EXIT: 124"
