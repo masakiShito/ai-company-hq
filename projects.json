@@ -1,0 +1,9 @@
+{
+  "projects": {
+    "hq": {
+      "repo": "masakiShito/ai-company-hq",
+      "path": ".",
+      "merge": "auto"
+    }
+  }
+}
