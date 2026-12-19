@@ -65,6 +65,15 @@ canonical_directory() {
   (cd "$1" 2>/dev/null && pwd -P)
 }
 
+reject_unsupported_path() {
+  case "$2" in
+    *'"'* | *$'\n'*)
+      echo "$1 に引用符または改行を含むパスは指定できません: $2" >&2
+      return 1
+      ;;
+  esac
+}
+
 git_common_directory() {
   local repository="$1"
   local common
@@ -91,8 +100,38 @@ if ! PROJECT_GIT_COMMON="$(git_common_directory "$PROJECT_PATH")" ||
   exit 2
 fi
 
+if ! WORKTREE_GIT_DIR="$(git -C "$WT" rev-parse --absolute-git-dir 2>/dev/null)" ||
+  ! WORKTREE_GIT_DIR="$(canonical_directory "$WORKTREE_GIT_DIR")"; then
+  echo "worktree の Git 管理ディレクトリを確認できません: $WT" >&2
+  exit 2
+fi
+
 if [ "$WORKTREE_GIT_COMMON" != "$PROJECT_GIT_COMMON" ]; then
   echo "worktree は案件 $PROJECT のリポジトリに属していません: $WT" >&2
+  exit 2
+fi
+
+if [ "$WORKTREE_GIT_DIR" = "$WORKTREE_GIT_COMMON" ]; then
+  echo "案件の本体リポジトリではなく linked worktree を指定してください: $WT" >&2
+  exit 2
+fi
+
+case "$WORKTREE_GIT_DIR" in
+  "$WORKTREE_GIT_COMMON"/*) ;;
+  *)
+    echo "worktree の Git 管理ディレクトリが共通ディレクトリ内にありません: $WORKTREE_GIT_DIR" >&2
+    exit 2
+    ;;
+esac
+
+RUNTIME_TMP="${TMPDIR:-/tmp}"
+if ! reject_unsupported_path "worktree" "$WT" ||
+  ! reject_unsupported_path "案件パス" "$PROJECT_PATH" ||
+  ! reject_unsupported_path "ログディレクトリ" "$LOG_DIR" ||
+  ! reject_unsupported_path "Git 共通ディレクトリ" "$WORKTREE_GIT_COMMON" ||
+  ! reject_unsupported_path "Git 管理ディレクトリ" "$WORKTREE_GIT_DIR" ||
+  ! reject_unsupported_path "一時ディレクトリ" "$RUNTIME_TMP" ||
+  ! reject_unsupported_path "指示ファイル" "$PROMPT_FILE"; then
   exit 2
 fi
 
@@ -104,27 +143,47 @@ TOTAL_LIMIT="${CODEX_TOTAL_TIMEOUT_SEC:-3000}"
 POLL_INTERVAL="${CODEX_POLL_INTERVAL_SEC:-15}"
 TERMINATION_GRACE="${CODEX_TERMINATION_GRACE_SEC:-5}"
 
-# Git の lock は許可しつつ、後続の Git 実行に影響する hooks と config は読み取り専用にする。
+# linked worktree の lock は許可しつつ、Git の参照先を変えられる制御ファイルと
+# 後続の Git 実行に影響する hooks と config は読み取り専用にする。
 # 一時ディレクトリは従来の workspace-write と同様に書き込みを許可する。
-FILESYSTEM_PERMISSIONS="$(node -e '
+if ! FILESYSTEM_PERMISSIONS="$(node -e '
 const quote = JSON.stringify;
 const entries = new Map([
-  [":minimal", "read"],
+  [":root", "read"],
   [process.argv[1], "write"],
   [process.argv[2], "write"],
+  [process.argv[3], "write"],
   [`${process.argv[2]}/hooks`, "read"],
   [`${process.argv[2]}/config`, "read"],
+  [`${process.argv[2]}/config.worktree`, "read"],
+  [`${process.argv[3]}/commondir`, "read"],
+  [`${process.argv[3]}/gitdir`, "read"],
+  [`${process.argv[3]}/config.worktree`, "read"],
   ["/tmp", "write"],
-  [process.argv[3], "write"],
+  [process.argv[4], "write"],
 ]);
 process.stdout.write(`{${[...entries].map(([key, value]) => `${quote(key)}=${quote(value)}`).join(",")}}`);
-' "$WT" "$WORKTREE_GIT_COMMON" "${TMPDIR:-/tmp}")"
+' "$WT" "$WORKTREE_GIT_COMMON" "$WORKTREE_GIT_DIR" "$RUNTIME_TMP")"; then
+  echo "Codex のファイル権限を組み立てられませんでした" >&2
+  exit 2
+fi
 
 echo "LOG: $LOG"
 
 CAFFEINATE_PID=""
+PID=""
 CAFFEINATE_COMMAND="${CODEX_CAFFEINATE_COMMAND:-caffeinate}"
-cleanup_caffeinate() {
+cleanup() {
+  if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then
+    kill -TERM -- "-$PID" 2>/dev/null || true
+    sleep "$TERMINATION_GRACE"
+    if kill -0 "$PID" 2>/dev/null; then
+      kill -KILL -- "-$PID" 2>/dev/null || true
+    fi
+  fi
+  if [ -n "$PID" ]; then
+    wait "$PID" 2>/dev/null || true
+  fi
   if [ -n "$CAFFEINATE_PID" ] && kill -0 "$CAFFEINATE_PID" 2>/dev/null; then
     kill "$CAFFEINATE_PID" 2>/dev/null || true
   fi
@@ -132,7 +191,7 @@ cleanup_caffeinate() {
     wait "$CAFFEINATE_PID" 2>/dev/null || true
   fi
 }
-trap cleanup_caffeinate EXIT
+trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM HUP
 

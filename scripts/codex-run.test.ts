@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { constants } from 'node:fs';
 import {
   access,
@@ -22,11 +22,13 @@ interface Fixture {
   project: string;
   worktree: string;
   commonGit: string;
-  otherCommonGit: string;
+  worktreeGit: string;
+  otherWorktree: string;
   logDirectory: string;
   runtimeTmp: string;
   prompt: string;
   codexArgs: string;
+  codexPid: string;
   npmArgs: string;
   caffeinateArgs: string;
   caffeinatePid: string;
@@ -47,41 +49,59 @@ async function exists(filePath: string): Promise<boolean> {
   }
 }
 
+function git(args: string[]): string {
+  const result = spawnSync('git', args, { encoding: 'utf8' });
+  if (result.status !== 0) {
+    throw new Error(`git ${args.join(' ')} failed: ${result.stderr}`);
+  }
+  return result.stdout.trim();
+}
+
+function environment(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
+  return {
+    ...process.env,
+    PATH: `${fixture.bin}:${process.env.PATH ?? ''}`,
+    PROJECT_JSON: JSON.stringify({
+      name: 'app',
+      path: fixture.project,
+      logDirectory: fixture.logDirectory,
+    }),
+    CODEX_ARGS_FILE: fixture.codexArgs,
+    CODEX_PID_FILE: fixture.codexPid,
+    NPM_ARGS_FILE: fixture.npmArgs,
+    CAFFEINATE_ARGS_FILE: fixture.caffeinateArgs,
+    CAFFEINATE_PID_FILE: fixture.caffeinatePid,
+    CODEX_CAFFEINATE_COMMAND: path.join(fixture.bin, 'caffeinate'),
+    CODEX_POLL_INTERVAL_SEC: '0.05',
+    CODEX_TERMINATION_GRACE_SEC: '0',
+    TMPDIR: fixture.runtimeTmp,
+    ...overrides,
+  };
+}
+
 function run(
   args: string[],
   overrides: NodeJS.ProcessEnv = {},
 ): ReturnType<typeof spawnSync> {
-  const projectJson = JSON.stringify({
-    name: args.length === 4 ? args[0] : 'hq',
-    path: fixture.project,
-    logDirectory: fixture.logDirectory,
-  });
   return spawnSync('/bin/bash', [scriptPath, ...args], {
     cwd: repositoryRoot,
     encoding: 'utf8',
-    env: {
-      ...process.env,
-      PATH: `${fixture.bin}:${process.env.PATH ?? ''}`,
-      PROJECT_JSON: projectJson,
-      PROJECT_PATH: fixture.project,
-      WORKTREE_PATH: fixture.worktree,
-      PROJECT_GIT_COMMON: fixture.commonGit,
-      WORKTREE_GIT_COMMON: fixture.commonGit,
-      CODEX_ARGS_FILE: fixture.codexArgs,
-      NPM_ARGS_FILE: fixture.npmArgs,
-      CAFFEINATE_ARGS_FILE: fixture.caffeinateArgs,
-      CAFFEINATE_PID_FILE: fixture.caffeinatePid,
-      CODEX_CAFFEINATE_COMMAND: path.join(fixture.bin, 'caffeinate'),
-      CODEX_POLL_INTERVAL_SEC: '0.05',
-      CODEX_TERMINATION_GRACE_SEC: '0',
-      TMPDIR: fixture.runtimeTmp,
-      ...overrides,
-    },
+    env: environment(overrides),
   });
 }
 
-async function expectCaffeinateStopped(): Promise<void> {
-  const pid = Number((await readFile(fixture.caffeinatePid, 'utf8')).trim());
+async function waitForFile(filePath: string): Promise<void> {
+  const deadline = Date.now() + 5000;
+  while (!(await exists(filePath))) {
+    if (Date.now() >= deadline) {
+      throw new Error(`Timed out waiting for ${filePath}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
+async function expectProcessStopped(pidFile: string): Promise<void> {
+  const pid = Number((await readFile(pidFile, 'utf8')).trim());
   expect(Number.isInteger(pid)).toBe(true);
   expect(() => process.kill(pid, 0)).toThrow();
 }
@@ -90,28 +110,75 @@ beforeEach(async () => {
   const root = await realpath(
     await mkdtemp(path.join(tmpdir(), 'codex-run-test-')),
   );
+  const project = path.join(root, 'project');
+  const worktree = path.join(root, 'worktree');
+  const otherProject = path.join(root, 'other-project');
+  const otherWorktree = path.join(root, 'other-worktree');
+
+  await mkdir(project);
+  git(['init', '-q', project]);
+  git(['-C', project, 'config', 'user.name', 'Codex Run Test']);
+  git(['-C', project, 'config', 'user.email', 'codex-run@example.invalid']);
+  await writeFile(path.join(project, 'README.md'), 'test repository\n');
+  git(['-C', project, 'add', 'README.md']);
+  git(['-C', project, 'commit', '-q', '-m', 'test: initial commit']);
+  git([
+    '-C',
+    project,
+    'worktree',
+    'add',
+    '-q',
+    '-b',
+    'test-worktree',
+    worktree,
+  ]);
+
+  await mkdir(otherProject);
+  git(['init', '-q', otherProject]);
+  git(['-C', otherProject, 'config', 'user.name', 'Codex Run Test']);
+  git([
+    '-C',
+    otherProject,
+    'config',
+    'user.email',
+    'codex-run@example.invalid',
+  ]);
+  await writeFile(path.join(otherProject, 'README.md'), 'other repository\n');
+  git(['-C', otherProject, 'add', 'README.md']);
+  git(['-C', otherProject, 'commit', '-q', '-m', 'test: initial commit']);
+  git([
+    '-C',
+    otherProject,
+    'worktree',
+    'add',
+    '-q',
+    '-b',
+    'other-worktree',
+    otherWorktree,
+  ]);
+
   fixture = {
     root,
     bin: path.join(root, 'bin'),
-    project: path.join(root, 'project'),
-    worktree: path.join(root, 'worktree'),
-    commonGit: path.join(root, 'project.git'),
-    otherCommonGit: path.join(root, 'other.git'),
+    project,
+    worktree,
+    commonGit: await realpath(path.join(project, '.git')),
+    worktreeGit: await realpath(
+      git(['-C', worktree, 'rev-parse', '--absolute-git-dir']),
+    ),
+    otherWorktree,
     logDirectory: path.join(root, 'logs', 'codex', 'app'),
     runtimeTmp: path.join(root, 'tmp'),
     prompt: path.join(root, 'prompt.md'),
     codexArgs: path.join(root, 'codex-args'),
+    codexPid: path.join(root, 'codex-pid'),
     npmArgs: path.join(root, 'npm-args'),
     caffeinateArgs: path.join(root, 'caffeinate-args'),
     caffeinatePid: path.join(root, 'caffeinate-pid'),
   };
   await Promise.all([
-    mkdir(fixture.bin, { recursive: true }),
-    mkdir(fixture.project, { recursive: true }),
-    mkdir(fixture.worktree, { recursive: true }),
-    mkdir(path.join(fixture.commonGit, 'hooks'), { recursive: true }),
-    mkdir(fixture.otherCommonGit, { recursive: true }),
-    mkdir(fixture.runtimeTmp, { recursive: true }),
+    mkdir(fixture.bin),
+    mkdir(fixture.runtimeTmp),
     writeFile(fixture.prompt, 'Implement the issue.'),
   ]);
 
@@ -129,30 +196,15 @@ printf '%s\n' "$PROJECT_JSON"
 `,
   );
   await executable(
-    path.join(fixture.bin, 'git'),
-    `#!/bin/bash
-repository="$2"
-operation="$4"
-if [ "$operation" = "--show-toplevel" ] && [ "$repository" = "$WORKTREE_PATH" ]; then
-  printf '%s\n' "$WORKTREE_PATH"
-elif [ "$operation" = "--git-common-dir" ] && [ "$repository" = "$PROJECT_PATH" ]; then
-  printf '%s\n' "$PROJECT_GIT_COMMON"
-elif [ "$operation" = "--git-common-dir" ] && [ "$repository" = "$WORKTREE_PATH" ]; then
-  printf '%s\n' "$WORKTREE_GIT_COMMON"
-else
-  exit 1
-fi
-`,
-  );
-  await executable(
     path.join(fixture.bin, 'codex'),
     `#!/bin/bash
 printf '%s\n' "$@" > "$CODEX_ARGS_FILE"
+printf '%s\n' "$$" > "$CODEX_PID_FILE"
 case "\${CODEX_FAKE_MODE:-success}" in
   success) echo "fake codex succeeded"; exit 0 ;;
   error) echo "fake codex failed"; exit 7 ;;
   timeout)
-    trap 'exit 143' TERM
+    trap 'exit 143' TERM INT HUP
     while true; do sleep 1; done
     ;;
 esac
@@ -175,10 +227,8 @@ afterEach(async () => {
 });
 
 describe('codex-run.sh', () => {
-  it('resolves a project and grants only the required write locations', async () => {
-    const result = run(['app', '63', fixture.worktree, fixture.prompt], {
-      PROJECT_GIT_COMMON: path.relative(fixture.project, fixture.commonGit),
-    });
+  it('uses real linked-worktree paths and grants only the required permissions', async () => {
+    const result = run(['app', '63', fixture.worktree, fixture.prompt]);
 
     expect(result.status).toBe(0);
     expect(await readFile(fixture.npmArgs, 'utf8')).toBe(
@@ -202,18 +252,28 @@ describe('codex-run.sh', () => {
     expect(writes).toEqual([
       fixture.worktree,
       fixture.commonGit,
+      fixture.worktreeGit,
       '/tmp',
       fixture.runtimeTmp,
     ]);
-    expect(filesystem).toContain(`"${fixture.commonGit}/hooks"="read"`);
-    expect(filesystem).toContain(`"${fixture.commonGit}/config"="read"`);
+    expect(filesystem).toContain('":root"="read"');
+    for (const protectedPath of [
+      path.join(fixture.commonGit, 'hooks'),
+      path.join(fixture.commonGit, 'config'),
+      path.join(fixture.commonGit, 'config.worktree'),
+      path.join(fixture.worktreeGit, 'commondir'),
+      path.join(fixture.worktreeGit, 'gitdir'),
+      path.join(fixture.worktreeGit, 'config.worktree'),
+    ]) {
+      expect(filesystem).toContain(`"${protectedPath}"="read"`);
+    }
     expect(result.stdout).toMatch(
       new RegExp(`LOG: ${fixture.logDirectory}/issue-63-\\d{8}-\\d{6}\\.log`),
     );
     expect(await readFile(fixture.caffeinateArgs, 'utf8')).toMatch(
       /^-i\n-w\n\d+\n$/,
     );
-    await expectCaffeinateStopped();
+    await expectProcessStopped(fixture.caffeinatePid);
   });
 
   it('treats the legacy three arguments as hq and propagates an error', async () => {
@@ -225,7 +285,7 @@ describe('codex-run.sh', () => {
     expect(await readFile(fixture.npmArgs, 'utf8')).toBe(
       'run\n-s\nproject\n--\nhq\n',
     );
-    await expectCaffeinateStopped();
+    await expectProcessStopped(fixture.caffeinatePid);
   });
 
   it('keeps exit 124 on timeout and stops caffeinate', async () => {
@@ -237,7 +297,34 @@ describe('codex-run.sh', () => {
     expect(result.status).toBe(124);
     expect(result.stdout).toContain('EXIT: 124');
     expect(result.stdout).toContain('TIMEOUT:');
-    await expectCaffeinateStopped();
+    await expectProcessStopped(fixture.codexPid);
+    await expectProcessStopped(fixture.caffeinatePid);
+  });
+
+  it.each([
+    ['SIGINT', 130],
+    ['SIGTERM', 143],
+    ['SIGHUP', 143],
+  ] as const)('stops Codex and caffeinate on %s', async (signal, status) => {
+    const child = spawn(
+      '/bin/bash',
+      [scriptPath, 'app', '63', fixture.worktree, fixture.prompt],
+      {
+        cwd: repositoryRoot,
+        env: environment({ CODEX_FAKE_MODE: 'timeout' }),
+        stdio: 'ignore',
+      },
+    );
+    await waitForFile(fixture.codexPid);
+    await waitForFile(fixture.caffeinatePid);
+    child.kill(signal);
+    const exit = await new Promise<number | null>((resolve) => {
+      child.once('close', resolve);
+    });
+
+    expect(exit).toBe(status);
+    await expectProcessStopped(fixture.codexPid);
+    await expectProcessStopped(fixture.caffeinatePid);
   });
 
   it('works when caffeinate is unavailable', () => {
@@ -256,13 +343,19 @@ describe('codex-run.sh', () => {
     expect(await exists(fixture.codexArgs)).toBe(false);
   });
 
-  it('rejects a worktree from another repository before starting Codex', async () => {
-    const result = run(['app', '63', fixture.worktree, fixture.prompt], {
-      WORKTREE_GIT_COMMON: fixture.otherCommonGit,
-    });
+  it('rejects a linked worktree from another real repository', async () => {
+    const result = run(['app', '63', fixture.otherWorktree, fixture.prompt]);
 
     expect(result.status).toBe(2);
     expect(result.stderr).toContain('リポジトリに属していません');
+    expect(await exists(fixture.codexArgs)).toBe(false);
+  });
+
+  it('rejects the main repository instead of a linked worktree', async () => {
+    const result = run(['app', '63', fixture.project, fixture.prompt]);
+
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain('linked worktree');
     expect(await exists(fixture.codexArgs)).toBe(false);
   });
 
@@ -276,6 +369,44 @@ describe('codex-run.sh', () => {
 
     expect(result.status).toBe(2);
     expect(result.stderr).toContain('指示ファイルが見つかりません');
+    expect(await exists(fixture.codexArgs)).toBe(false);
+  });
+
+  it.each(['quote"path', 'line\nbreak'])(
+    'rejects a path containing an unsupported character: %j',
+    async (name) => {
+      const runtimeTmp = path.join(fixture.root, name);
+      await mkdir(runtimeTmp);
+      const result = run(['app', '63', fixture.worktree, fixture.prompt], {
+        TMPDIR: runtimeTmp,
+      });
+
+      expect(result.status).toBe(2);
+      expect(result.stderr).toContain('引用符または改行');
+      expect(await exists(fixture.codexArgs)).toBe(false);
+    },
+  );
+
+  it('exits 2 when permission construction fails', async () => {
+    const countFile = path.join(fixture.root, 'node-count');
+    await executable(
+      path.join(fixture.bin, 'node'),
+      `#!/bin/bash
+count=0
+if [ -f "$NODE_COUNT_FILE" ]; then count=$(<"$NODE_COUNT_FILE"); fi
+count=$((count + 1))
+printf '%s\n' "$count" > "$NODE_COUNT_FILE"
+if [ "$count" -eq 3 ]; then exit 1; fi
+exec "$REAL_NODE" "$@"
+`,
+    );
+    const result = run(['app', '63', fixture.worktree, fixture.prompt], {
+      NODE_COUNT_FILE: countFile,
+      REAL_NODE: process.execPath,
+    });
+
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain('ファイル権限を組み立てられません');
     expect(await exists(fixture.codexArgs)).toBe(false);
   });
 });
