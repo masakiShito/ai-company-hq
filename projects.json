@@ -4,6 +4,10 @@
       "repo": "masakiShito/ai-company-hq",
       "path": ".",
       "merge": "auto"
+    },
+    "retro": {
+      "repo": "masakiShito/heisei-retro-lab",
+      "path": "../heisei-retro-lab"
     }
   }
 }
