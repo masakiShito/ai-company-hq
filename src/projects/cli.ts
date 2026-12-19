@@ -1,4 +1,5 @@
 import { resolveProject } from './resolve.js';
+import { formatError } from './errors.js';
 
 const name = process.argv[2];
 
@@ -8,7 +9,6 @@ try {
   }
   process.stdout.write(`${JSON.stringify(resolveProject(name))}\n`);
 } catch (error) {
-  const message = error instanceof Error ? error.message : String(error);
-  process.stderr.write(`${message}\n`);
+  process.stderr.write(`${formatError(error)}\n`);
   process.exitCode = 1;
 }
