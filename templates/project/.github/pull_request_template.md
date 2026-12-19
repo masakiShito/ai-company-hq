@@ -23,5 +23,3 @@ Closes #
 ## 補足（判断したこと・レビュアーに見てほしい点）
 
 -
-
-<!-- ai-company:actor=engineer -->
