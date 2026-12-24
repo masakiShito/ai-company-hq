@@ -8,6 +8,10 @@
     "retro": {
       "repo": "masakiShito/heisei-retro-lab",
       "path": "../heisei-retro-lab"
+    },
+    "tsugihe": {
+      "repo": "masakiShito/tsugihe",
+      "path": "../../dev/tsugihe"
     }
   }
 }
