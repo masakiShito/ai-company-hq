@@ -9,6 +9,8 @@ argument-hint: "[案件] <issue番号> [<issue番号> ...（最大3件）]"
 
 各 Issue の worktree が `<worktreeRoot>/<Issue番号>` に必要です。なければ `/dev` の手順1〜4（依存の確認、ラベル、worktree、依存インストール）で用意します。
 
+`/design` を単独で実行した場合は、`設計決定:` を投稿した後（相談を省略した場合も含む）にラベルを `status:todo` へ戻し、worktree は残します。続きの `/dev` や `/run` がその worktree と決定を使います。`status:question` を付けた Issue と、エラーで止めた Issue のラベルは戻しません。`/dev` や `/run` の中で相談した場合は `status:in-progress` のまま進めます。
+
 ## 省略できる場合
 
 次のどちらかなら相談を省略し、Issue に `設計決定: 相談を省略（<理由>）` と変更予定ファイルを PM がコメントして終わる。迷ったら省略しない。
@@ -38,7 +40,7 @@ argument-hint: "[案件] <issue番号> [<issue番号> ...（最大3件）]"
 <!-- ai-company:actor=pm -->
 ```
 
-`handoff=claude` で Codex が相談できなければ、`backup-engineer` ではなく PM が設計案を書き、`reviewer` の意見を1回もらって決める。PM が書いたことを決定のコメントに明記する。`handoff=no` の失敗なら、エラーを Issue に記録してその Issue を止める。
+`handoff=claude` で Codex が相談できない場合と、`/run` の途中で Codex を呼ばないと決めた後は、`backup-engineer` ではなく PM が設計案を書き、`reviewer` の意見を1回もらって決める。PM が書いたことを決定のコメントに明記する。`handoff=no` の失敗なら、エラーを Issue に記録してその Issue を止める。
 
 ## 設計案の指示テンプレート
 

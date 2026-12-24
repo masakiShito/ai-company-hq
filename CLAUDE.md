@@ -40,7 +40,7 @@
 - **設計を相談してから着手する。** 手順は `.claude/commands/design.md` を正とする。往復は最大2回。省略できる条件もそこに従う
 - **同時に進めるのは最大3件。** 変更するファイルが重なる Issue は同時に実装しない。マージは必ず1件ずつ行う
 - **社長に確認を求めない。** 1件終わるたびに「次に進みますか？」「マージ後に〜します」と聞いて待たない。
-  止まってよいのは次のときだけ：`status:question` / `status:escalated` / 同じエラーが2回続いた / 着手できる todo がない
+  止まってよいのは次のときだけ：`status:question` / `status:escalated` / 同じエラーが2回続いた（下記の代打が引き取る場合を除く） / 着手できる todo がない
 - **マージ可否は本社 main のコードで判定する。** レビュアーの APPROVE、worktree でのテスト・lint・型チェック通過、CI がある場合は全て green を満たした後、本社 checkout の main で `git -C <本社path> pull --ff-only origin main` を行い、未変更かつ `origin/main` と一致させて `npm run -s merge-gate -- <案件> <PR番号>` を実行する。終了コード 0 は自動マージ可、3 は社長のマージ、1 はエラー。保護対象と判定基準は `docs/requirements/multi-project.md` を正とし、AI の判断で変えない
 - **PM のマージは専用コマンドだけで行う。** 自動マージ可の場合は先に worktree を片付け、最新の main にした本社 checkout から `npm run -s merge-pr -- <案件> <PR番号>` を実行する。`gh pr merge` の直接実行と `gh api` によるマージは禁止。結果別の worktree 復元と後処理は `.claude/commands/review.md` に従う
 - `president` 判定では `status:approved` を付け、worktree を残し、何が終わったかと社長がマージする必要があることを短く報告する。待っている間はその PR に依存しない Issue を進め、進められる Issue がなければ待機中の PR 一覧を報告して終了する。社長のマージ後、次の `/run` で `.claude/commands/run.md` の手順に従って worktree と残存ブランチを片付ける
@@ -48,9 +48,10 @@
 - **差し戻しは最大3回。** 3回で解決しなければ `status:escalated` を付けて停止し、社長に報告
 - 1 Issue = 1 PR = 1 worktree。Issue は半日〜1日で終わる粒度に分割する
 - 依存関係のある Issue は本文に `Depends on #N` を書き、依存先の PR がマージされる（Issue が close される）まで着手しない。未マージのコードは origin/main から切った worktree に含まれないため
-- **Codex がエラーで止まったら代打が引き取る。** 次のどちらかなら、`backup-engineer` subagent が同じ worktree の続きから実装する
+- **Codex がエラーで止まったら代打が引き取る。** 次のどれかなら、`backup-engineer` subagent が同じ worktree の続きから実装する
   - `scripts/codex-run.sh` の最終行が `HANDOFF: claude`、または `scripts/codex-parallel.sh` の結果が `handoff=claude`
   - Codex が正常終了したのに、PR も「質問：」もない
+  - `/run` の中で、Codex が時間切れ（124）以外のエラーで2件続けて `handoff=claude` になった後の、残りの Issue と差し戻しの修正（Codex を呼ばずに最初から任せる）
 - **代打が引き取ってはいけない場合。** 引数や worktree の検査エラー（`handoff=no` の失敗）は設定の誤りなので、Issue に記録して停止する。Codex の「質問：」は PM が答える。人が中断したときも引き取らない。`claude -p` での代行は禁止
 - **代打は記録し、審査を緩めない。** 引き取った理由を Issue に、代打が実装したことを PR に書く。レビューとマージの条件は Codex の PR と同じ。代打を務めた subagent にレビューをさせない
 - **記録を残す。** Issue・PR・レビューのやり取りは社内報の一次資料になる。判断の理由はコメントに書き、口頭（会話内）だけで済ませない

@@ -18,7 +18,7 @@ argument-hint: "[案件] <PR番号>"
      - 終了コード 3（president）：`status:approved` を付け、worktree は残す。何が終わったかと、社長がこの PR をマージする必要があることを先に短く報告する
      - 終了コード 1（エラー）：マージせず、エラーを Issue に記録して停止する
    - REQUEST_CHANGES：PR 上の、1行目が `判定: REQUEST_CHANGES` のコメント数で差し戻し回数を数える
-     - 3回未満：`status:changes-requested` を付ける。`<logDirectory>/prompt-<Issue番号>-fix<回数>.md` に元の Issue 本文、「必須の指摘」の全文、本社 `AGENTS.md` の全文、案件名、repo、worktree、ブランチ、`.claude/agents/pm.md` と同じ完了条件を書く。本社 checkout の `scripts/codex-run.sh <案件> <Issue番号> <worktreeの絶対パス> <指示ファイル>` で同じ worktree に修正させる（同じブランチへの追加コミット・push、force push 禁止）。Codex がエラーで止まったら、`.claude/agents/pm.md` の「代打への引き継ぎ」に従う。修正後、再度この手順でレビューする
+     - 3回未満：`status:changes-requested` を付ける。`<logDirectory>/prompt-<Issue番号>-fix<回数>.md` に元の Issue 本文、Issue の最新の `設計決定:` コメントの全文、「必須の指摘」の全文、本社 `AGENTS.md` の全文、本社 `docs/CONVENTIONS.md` の「ブランチ・コミット」「作成者マーカー」「完了の定義」、案件名、repo、worktree、ブランチ、`.claude/agents/pm.md` と同じ完了条件を書く。本社 checkout の `scripts/codex-run.sh <案件> <Issue番号> <worktreeの絶対パス> <指示ファイル>` で同じ worktree に修正させる（同じブランチへの追加コミット・push、force push 禁止）。Codex がエラーで止まったら、`.claude/agents/pm.md` の「代打への引き継ぎ」に従う。修正後、再度この手順でレビューする
      - 3回目：`status:escalated` を付けて停止し、経緯を要約して報告
 
 ## main の取り込み

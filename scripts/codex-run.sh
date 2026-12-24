@@ -5,7 +5,7 @@
 #
 # --consult：着手前の設計相談。リポジトリは読み取り専用で、コードは変更できない（ログは design-<issue番号>-*.log）
 #
-# Codex を起動した後の失敗では「HANDOFF: claude」を出力する。代打（Claude Code）が引き取ってよいのはこの行があるときだけ。
+# Codex を起動した後の失敗では「HANDOFF: claude」を出力する。代打（Claude Code）が引き取ってよい条件は CLAUDE.md を正とする。
 # 引数や worktree の検査で止まった場合（exit 2）と、人が中断した場合は出力しない。
 #
 # 見張り番：Codex が固まったら自動で打ち切る（exit 124）
