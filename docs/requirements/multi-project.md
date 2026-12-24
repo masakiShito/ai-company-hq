@@ -60,7 +60,7 @@
 - どの階層にあっても対象：`CLAUDE.md` / `CLAUDE.local.md` / `AGENTS.md` / `AGENTS.override.md` / `.claude/` / `.codex/`
 - リポジトリのルートからのパスで判定：`.mcp.json` / `docs/CONVENTIONS.md` / `.github/workflows/`
 
-**本社だけ**（ルートからのパスで判定）：`projects.json` / `package.json` / `package-lock.json` / `eslint.config.js` / `vitest.config.ts` / `tsconfig.json` / `scripts/codex-run.sh` / `src/projects/`（案件の解決、マージの判定、専用マージコマンドを置く） / `docs/requirements/multi-project.md`
+**本社だけ**（ルートからのパスで判定）：`projects.json` / `package.json` / `package-lock.json` / `eslint.config.js` / `vitest.config.ts` / `tsconfig.json` / `scripts/codex-run.sh` / `scripts/codex-parallel.sh` / `src/projects/`（案件の解決、マージの判定、専用マージコマンドを置く） / `docs/requirements/multi-project.md`
 
 ファイル名の比較では大文字小文字を区別しない。本社かどうかは、案件名ではなく `repo` で判定する。
 `src/projects/` は、保護対象でない本社のコードを import しない（保護の外から判定を変えられないようにするため）。

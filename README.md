@@ -22,6 +22,8 @@ PM: 竹中官兵衛（Claude Code）       レビュアー: 大岡三成（Claud
 | エンジニア | 藤堂秀吉 | Codex | 墨俣一夜城の秀吉 × 築城名人・藤堂高虎 |
 | レビュアー | 大岡三成 | Claude Code | 大岡越前 × 石田三成 |
 
+Codex がエラーで止まったときは、Claude Code が代打のエンジニアとして続きを引き取ります。レビューとマージの条件は変わりません。
+
 ## 創業時のルール
 
 このリポジトリの最初のコミットに含まれるのは、規約・社員名簿・要件書だけ。
@@ -295,9 +297,10 @@ Claude Code の中で：
 | コマンド                  | 内容                           |
 | ------------------------- | ------------------------------ |
 | `/kickoff [案件] <要件>`  | 要件を Issue に分解            |
-| `/dev [案件] <Issue番号>` | Codex に実装させ PR 作成       |
+| `/design [案件] <Issue番号>...` | 着手前に Codex とレビュアーが設計を相談（最大3件） |
+| `/dev [案件] <Issue番号>` | 設計相談の後、Codex に実装させ PR 作成 |
 | `/review [案件] <PR番号>` | レビュー・差し戻し・マージ判定 |
-| `/run [案件] [件数]`      | todo を順に自動処理            |
+| `/run [案件] [件数]`      | todo を最大3件ずつ同時に自動処理 |
 
 ## 構成
 
@@ -311,6 +314,7 @@ projects.json                 案件名・リポジトリ・手元のパス・�
 templates/project/            新しい案件へコピーする文書のひな形
 .claude/                      subagent・コマンド・権限設定
 scripts/codex-run.sh          エンジニア（Codex）への依頼窓口
+scripts/codex-parallel.sh     複数の Issue を同時に依頼する窓口
 scripts/setup-labels.sh       案件別のラベル作成
 logs/codex/<案件>/            案件別の Codex 指示と実行ログ
 ../wt/<案件>/<Issue番号>/     案件別の linked worktree

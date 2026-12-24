@@ -16,6 +16,7 @@ const headquartersRootFiles = new Set([
   'vitest.config.ts',
   'tsconfig.json',
   'scripts/codex-run.sh',
+  'scripts/codex-parallel.sh',
   'docs/requirements/multi-project.md',
 ]);
 

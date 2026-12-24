@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 # エンジニア（Codex）に仕事を依頼する唯一の窓口。
-# usage: scripts/codex-run.sh [<案件>] <issue番号> <worktreeの絶対パス> <指示ファイル>
+# usage: scripts/codex-run.sh [--consult] [<案件>] <issue番号> <worktreeの絶対パス> <指示ファイル>
 # ログは logs/codex/<案件>/ に残る（社内報の一次資料）。
+#
+# --consult：着手前の設計相談。リポジトリは読み取り専用で、コードは変更できない（ログは design-<issue番号>-*.log）
+#
+# Codex を起動した後の失敗では「HANDOFF: claude」を出力する。代打（Claude Code）が引き取ってよいのはこの行があるときだけ。
+# 引数や worktree の検査で止まった場合（exit 2）と、人が中断した場合は出力しない。
 #
 # 見張り番：Codex が固まったら自動で打ち切る（exit 124）
 #   CODEX_IDLE_TIMEOUT_SEC  ログが更新されないまま待つ上限（既定 1500 秒＝25分）
@@ -11,9 +16,15 @@
 set -uo pipefail
 
 usage() {
-  echo "usage: $0 [<案件>] <issue番号> <worktreeの絶対パス> <指示ファイル>" >&2
+  echo "usage: $0 [--consult] [<案件>] <issue番号> <worktreeの絶対パス> <指示ファイル>" >&2
   exit 2
 }
+
+CONSULT=0
+if [ "${1:-}" = "--consult" ]; then
+  CONSULT=1
+  shift
+fi
 
 if [ $# -eq 3 ]; then
   PROJECT="hq"
@@ -136,7 +147,9 @@ if ! reject_unsupported_path "worktree" "$WT" ||
 fi
 
 mkdir -p "$LOG_DIR"
-LOG="$LOG_DIR/issue-${ISSUE}-$(date +%Y%m%d-%H%M%S).log"
+LOG_PREFIX="issue"
+[ "$CONSULT" -eq 1 ] && LOG_PREFIX="design"
+LOG="$LOG_DIR/${LOG_PREFIX}-${ISSUE}-$(date +%Y%m%d-%H%M%S).log"
 IDLE_LIMIT="${CODEX_IDLE_TIMEOUT_SEC:-1500}"
 EFFORT="${CODEX_EFFORT:-medium}"
 TOTAL_LIMIT="${CODEX_TOTAL_TIMEOUT_SEC:-3000}"
@@ -146,13 +159,15 @@ TERMINATION_GRACE="${CODEX_TERMINATION_GRACE_SEC:-5}"
 # linked worktree の lock は許可しつつ、Git の参照先を変えられる制御ファイルと
 # 後続の Git 実行に影響する hooks と config は読み取り専用にする。
 # 一時ディレクトリは従来の workspace-write と同様に書き込みを許可する。
+# 設計相談では worktree と Git の管理領域も読み取り専用にする。
 if ! FILESYSTEM_PERMISSIONS="$(node -e '
 const quote = JSON.stringify;
+const repositoryAccess = process.argv[5] === "1" ? "read" : "write";
 const entries = new Map([
   [":root", "read"],
-  [process.argv[1], "write"],
-  [process.argv[2], "write"],
-  [process.argv[3], "write"],
+  [process.argv[1], repositoryAccess],
+  [process.argv[2], repositoryAccess],
+  [process.argv[3], repositoryAccess],
   [`${process.argv[2]}/hooks`, "read"],
   [`${process.argv[2]}/config`, "read"],
   [`${process.argv[2]}/config.worktree`, "read"],
@@ -163,7 +178,7 @@ const entries = new Map([
   [process.argv[4], "write"],
 ]);
 process.stdout.write(`{${[...entries].map(([key, value]) => `${quote(key)}=${quote(value)}`).join(",")}}`);
-' "$WT" "$WORKTREE_GIT_COMMON" "$WORKTREE_GIT_DIR" "$RUNTIME_TMP")"; then
+' "$WT" "$WORKTREE_GIT_COMMON" "$WORKTREE_GIT_DIR" "$RUNTIME_TMP" "$CONSULT")"; then
   echo "Codex のファイル権限を組み立てられませんでした" >&2
   exit 2
 fi
@@ -245,6 +260,7 @@ if [ -n "$REASON" ]; then
   echo "TIMEOUT: $REASON ため、Codex を打ち切った"
   echo "----- ログ末尾 40 行 -----"
   tail -n 40 "$LOG"
+  echo "HANDOFF: claude"
   exit 124
 fi
 
@@ -253,4 +269,5 @@ STATUS=$?
 echo "EXIT: $STATUS"
 echo "----- 最終出力（ログ末尾 60 行） -----"
 tail -n 60 "$LOG"
+[ "$STATUS" -eq 0 ] || echo "HANDOFF: claude"
 exit "$STATUS"
