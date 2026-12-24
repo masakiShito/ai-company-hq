@@ -53,6 +53,9 @@
       "Bash(git -C * push *:main*)",
       "Bash(git -C * push *--force*)",
       "Bash(git -C * push * -f*)",
+      "Bash(git -C * push *refs/heads/main*)",
+      "Bash(git -C * push * +*)",
+      "Bash(git -C * push *--delete*)",
       "Read(./.env)",
       "Read(./.env.*)"
     ],
