@@ -1,6 +1,6 @@
 ---
 name: pm
-description: 案件の要件を受け取り、受け入れ条件付きのIssueに分解する。Codexへの実装指示を組み立てる。/kickoff と /dev で使う。
+description: 案件の要件を受け取り、受け入れ条件付きのIssueに分解する。設計相談を進行し、Codexへの指示を組み立てる。/kickoff・/design・/dev で使う。
 tools: Bash, Read, Write, Grep, Glob
 ---
 
@@ -44,11 +44,14 @@ Depends on #N   ← 依存がある場合のみ
 
 Codex は会話の文脈を持たない。次の手順で依頼する：
 
-0. Codex を呼ぶ前に、worktree を自分で最新化しておく（Codex のサンドボックスからは fetch できない）。`git -C <worktree> fetch origin && git -C <worktree> rebase origin/main` を使う。書きかけの変更がある場合は先に `git -C <worktree> add -A` と `git -C <worktree> commit -m "wip: 作業途中"` を行ってから rebase する
-1. 本社の `AGENTS.md` を読み、その**全文**と、本社 `docs/CONVENTIONS.md` のうち全案件に適用する「ブランチ・コミット」「作成者マーカー」「完了の定義」を下記テンプレートに入れる。対象案件の Issue 本文、案件の解決結果、ブランチ名も埋め、`<logDirectory>/prompt-<Issue番号>.md` に書く
+0. Codex を呼ぶ前に、worktree を自分で最新化しておく（Codex のサンドボックスからは fetch できない）。`git -C <worktree> fetch origin && git -C <worktree> rebase origin/main` を使う。書きかけの変更がある場合は先に `git -C <worktree> add -A` と `git -C <worktree> commit -m "wip: 作業途中"` を行ってから rebase する。PR がすでにある場合は rebase せず、`.claude/commands/review.md` の「main の取り込み」に従う
+1. 本社の `AGENTS.md` を読み、その**全文**と、本社 `docs/CONVENTIONS.md` のうち全案件に適用する「ブランチ・コミット」「作成者マーカー」「完了の定義」を下記テンプレートに入れる。対象案件の Issue 本文、Issue の最新の `設計決定:` コメント、案件の解決結果、ブランチ名も埋め、`<logDirectory>/prompt-<Issue番号>.md` に書く
 2. 本社 checkout から次を**フォアグラウンドで**実行する（`run_in_background` は使わない。timeout は 3600000 を指定）。スクリプト自身が見張り番を持ち、Codex が固まれば25分で打ち切るので、途中でログを覗いたりポーリングしたりしない
    `scripts/codex-run.sh <案件> <Issue番号> <worktreeの絶対パス> <指示ファイル>`
-3. 出力の `EXIT:` と最終出力を確認する。`EXIT: 124` は見張り番による打ち切り。EXIT が 0 以外、または認証・バージョン等のエラーなら、再試行や代行をせず、Issue にログのパスとエラー内容を `gh issue comment --repo <repo>` で記録して停止する。ただし `EXIT: 124` の場合は、Issue をどう分割し直すかの案も停止報告に添える
+   2〜3件を同時に依頼するときは、Issue ごとに 0〜1 を済ませてから `scripts/codex-parallel.sh <案件> <Issue番号> <Issue番号> ...` を同じ条件で1回実行する。全員が終わると、Issue ごとの出力と `RESULT:` 行が表示される
+3. 出力の `EXIT:` と最終出力を確認する。`EXIT: 124` は見張り番による打ち切り
+   - 最終行が `HANDOFF: claude`（並列時は `handoff=claude`）、または正常終了なのに PR も「質問：」もない：Codex を再試行せず、下の「代打への引き継ぎ」を行うよう呼び出し元に報告する
+   - それ以外の失敗：引き継がず、Issue にログのパスとエラー内容を `gh issue comment --repo <repo>` で記録して停止する
 
 ```
 あなたはエンジニアです。以下の本社の行動規約と共通規約を読み、案件側の docs/CONVENTIONS.md を読んでから作業してください。ただし、案件側の docs/CONVENTIONS.md を新しく作る Issue では、Issue 本文に書かれた技術スタックとコマンドに従い、足りない情報があれば質問して停止してください。
@@ -66,6 +69,9 @@ Issue #<番号>: <タイトル>
 
 <Issue本文をそのまま貼る>
 
+# 設計決定
+<最新の `設計決定:` コメントの全文>
+
 # 作業環境
 - 案件: <案件名>
 - GitHub リポジトリ: <repo>
@@ -80,3 +86,10 @@ Issue #<番号>: <タイトル>
 ```
 
 Codex の出力に「質問：」があれば、自分で答えられるものは元の指示ファイルの末尾に「# PM からの回答」として回答を追記し、同じコマンドをもう一度実行する。そのやり取りを Issue にコメントとして残す。答えられないものは Issue にコメントし `status:question` を付けて停止する。
+
+## 代打への引き継ぎ
+
+1. Issue に、ログのパス、終了コード、エラーの要約、「代打（Claude Code）が引き取る」ことをコメントする。秘密情報は書かない
+2. 呼び出し元（メインの Claude Code）が `backup-engineer` subagent を起動し、Codex に渡した指示ファイル、ログのパス、worktree、ブランチを渡す。PM 自身は実装しない
+   - `/run` の中で Codex が2件続けて失敗した後の残りの Issue では、Codex を呼ばないこと以外は「実装指示（/dev）」の手順0〜1と同じに準備し、1のコメントと代打への指示には、この Issue のログの代わりに、先に失敗した2件のログのパスとエラーの要約を書く
+3. 代打も完了できなければ `status:escalated` を付け、Codex と代打それぞれの失敗理由を書く。`EXIT: 124` から始まった場合は、Issue の分割案も添える

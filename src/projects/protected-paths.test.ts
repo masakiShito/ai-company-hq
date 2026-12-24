@@ -28,6 +28,7 @@ describe('isProtectedPath', () => {
     'vitest.config.ts',
     'tsconfig.json',
     'scripts/codex-run.sh',
+    'scripts/codex-parallel.sh',
     'src/projects/merge-gate.ts',
     'docs/requirements/multi-project.md',
   ])(

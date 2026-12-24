@@ -276,12 +276,36 @@ describe('codex-run.sh', () => {
     await expectProcessStopped(fixture.caffeinatePid);
   });
 
+  it('makes the repository read-only in consult mode', async () => {
+    const result = run([
+      '--consult',
+      'app',
+      '63',
+      fixture.worktree,
+      fixture.prompt,
+    ]);
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toMatch(/LOG: .*\/design-63-/);
+    const filesystem = (await readFile(fixture.codexArgs, 'utf8'))
+      .split('\n')
+      .find((arg) => arg.startsWith('permissions.codex-run.filesystem='));
+    const writes = [...(filesystem ?? '').matchAll(/"([^"]+)"="write"/g)].map(
+      (match) => match[1],
+    );
+    expect(writes).toEqual(['/tmp', fixture.runtimeTmp]);
+    expect(filesystem).toContain(`"${fixture.worktree}"="read"`);
+    expect(filesystem).toContain(`"${fixture.commonGit}"="read"`);
+    expect(filesystem).toContain(`"${fixture.worktreeGit}"="read"`);
+  });
+
   it('treats the legacy three arguments as hq and propagates an error', async () => {
     const result = run(['63', fixture.worktree, fixture.prompt], {
       CODEX_FAKE_MODE: 'error',
     });
 
     expect(result.status).toBe(7);
+    expect(result.stdout).toMatch(/HANDOFF: claude\n$/);
     expect(await readFile(fixture.npmArgs, 'utf8')).toBe(
       'run\n-s\nproject\n--\nhq\n',
     );
@@ -297,6 +321,7 @@ describe('codex-run.sh', () => {
     expect(result.status).toBe(124);
     expect(result.stdout).toContain('EXIT: 124');
     expect(result.stdout).toContain('TIMEOUT:');
+    expect(result.stdout).toMatch(/HANDOFF: claude\n$/);
     await expectProcessStopped(fixture.codexPid);
     await expectProcessStopped(fixture.caffeinatePid);
   });
@@ -348,6 +373,7 @@ describe('codex-run.sh', () => {
 
     expect(result.status).toBe(2);
     expect(result.stderr).toContain('リポジトリに属していません');
+    expect(result.stdout).not.toContain('HANDOFF');
     expect(await exists(fixture.codexArgs)).toBe(false);
   });
 
