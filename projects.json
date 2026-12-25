@@ -12,6 +12,10 @@
     "tsugihe": {
       "repo": "masakiShito/tsugihe",
       "path": "../../dev/tsugihe"
+    },
+    "msk-site": {
+      "repo": "masakiShito/msk-site",
+      "path": "../msk-site"
     }
   }
 }
